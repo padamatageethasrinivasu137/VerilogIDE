@@ -108,3 +108,5 @@ Next: verify BASE-04/05/06 and SCOPE-01/02 on macOS; P00 remains open. Do not ch
 - [ ] UI-07 Status bar separate from panel viewport; final simulation log row visible; verify narrow/wide windows, collapse/reopen, all seven panel tabs and terminal pane resize.
 
 - [ ] FS-10 Sidebar keyboard Rename/Trash/Permanent Delete confirmation outside view update; verify runtime breakpoint, dialog cancellation, rapid selection, and no duplicate dialog (P0).
+
+- [ ] FS-11 Explorer updates immediately after nested file/folder rename, move, create, delete and external refresh; immutable structural snapshots and flat visible-row projection implemented; core regression added, native acceptance pending.

@@ -146,12 +146,9 @@ struct SidebarView: View {
     }
 
     private func projectRows(_ root: FileNode) -> some View {
-        ForEach(root.children ?? []) { node in
-            FileTreeRow(
-                node: node,
-                expandedDirectories: $app.expandedDirectories,
-                sidebarFocused: $sidebarFocused
-            )
+        ForEach(root.visibleRows(expandedDirectories: app.expandedDirectories)) { entry in
+            FileTreeRow(node: entry.node, depth: entry.depth, sidebarFocused: $sidebarFocused)
+                .tag(entry.node.url)
         }
     }
 
@@ -193,44 +190,34 @@ struct SidebarView: View {
 }
 
 struct FileTreeRow: View {
+    @EnvironmentObject var app: AppState
     let node: FileNode
-    @Binding var expandedDirectories: Set<URL>
+    let depth: Int
     @FocusState.Binding var sidebarFocused: Bool
 
-    private var isExpanded: Binding<Bool> {
-        Binding(
-            get: {
-                expandedDirectories.contains(node.url.standardizedFileURL)
-            },
-            set: { expanded in
-                let url = node.url.standardizedFileURL
-
-                if expanded {
-                    expandedDirectories.insert(url)
-                } else {
-                    expandedDirectories.remove(url)
-                }
-            }
-        )
-    }
-
-    @ViewBuilder
     var body: some View {
-        if node.isDirectory {
-            DisclosureGroup(isExpanded: isExpanded) {
-                ForEach(node.children ?? []) { child in
-                    FileTreeRow(
-                        node: child,
-                        expandedDirectories: $expandedDirectories,
-                        sidebarFocused: $sidebarFocused
-                    )
+        HStack(spacing: 5) {
+            if node.isDirectory {
+                Button {
+                    app.toggleSidebarDirectory(node.url)
+                } label: {
+                    Image(systemName: app.isSidebarDirectoryExpanded(node.url) ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 14, height: 22)
+                        .contentShape(Rectangle())
                 }
-            } label: {
-                FileRow(node: node, sidebarFocused: $sidebarFocused)
+                .buttonStyle(.plain)
+                .accessibilityLabel(app.isSidebarDirectoryExpanded(node.url) ? "Collapse \(node.name)" : "Expand \(node.name)")
+            } else {
+                Color.clear.frame(width: 14, height: 1)
+                    .accessibilityHidden(true)
             }
-        } else {
             FileRow(node: node, sidebarFocused: $sidebarFocused)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.leading, CGFloat(depth) * 16)
+        .contentShape(Rectangle())
     }
 }
 
@@ -295,7 +282,6 @@ struct FileRow: View {
                 }
             }
             .draggable(node.url)
-            .tag(node.url)
 
         if node.isDirectory {
             row

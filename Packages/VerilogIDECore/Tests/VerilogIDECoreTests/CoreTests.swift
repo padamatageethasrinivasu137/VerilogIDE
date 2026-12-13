@@ -327,4 +327,33 @@ final class CoreTests: XCTestCase {
             }
         }
     }
+    func testWorkspaceSnapshotRenameAndVisibleRows() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let src = root.appendingPathComponent("src", isDirectory: true)
+        let mux = src.appendingPathComponent("mux", isDirectory: true)
+        try fm.createDirectory(at: mux, withIntermediateDirectories: true)
+        let old = mux.appendingPathComponent("mux2.v")
+        let new = mux.appendingPathComponent("mux3.v")
+        try Data("module mux2; endmodule".utf8).write(to: old)
+        let expanded: Set<URL> = [src, mux]
+        let before = WorkspaceFileNode.load(root)
+        XCTAssertEqual(before.visibleRows(expandedDirectories: expanded).map(\.node.name), ["src", "mux", "mux2.v"])
+        XCTAssertEqual(before.visibleRows(expandedDirectories: expanded).map(\.depth), [0, 1, 2])
+        try fm.moveItem(at: old, to: new)
+        let after = WorkspaceFileNode.load(root)
+        XCTAssertEqual(before.id, after.id)
+        XCTAssertNotEqual(before, after, "A changed descendant must invalidate its ancestor snapshot")
+        XCTAssertEqual(after.visibleRows(expandedDirectories: expanded).map(\.node.name), ["src", "mux", "mux3.v"])
+        XCTAssertEqual(after.visibleRows(expandedDirectories: [src]).map(\.node.name), ["src", "mux"])
+        XCTAssertEqual(after, WorkspaceFileNode.load(root), "An unchanged watcher refresh must compare equal")
+        XCTAssertEqual(try String(contentsOf: new, encoding: .utf8), "module mux2; endmodule")
+        let renamedFolder = src.appendingPathComponent("renamed", isDirectory: true)
+        try fm.moveItem(at: mux, to: renamedFolder)
+        let folderSnapshot = WorkspaceFileNode.load(root)
+        XCTAssertEqual(folderSnapshot.visibleRows(expandedDirectories: [src, renamedFolder]).map(\.node.name), ["src", "renamed", "mux3.v"])
+        try fm.removeItem(at: renamedFolder.appendingPathComponent("mux3.v"))
+        XCTAssertEqual(WorkspaceFileNode.load(root).visibleRows(expandedDirectories: [src, renamedFolder]).map(\.node.name), ["src", "renamed"])
+    }
 }

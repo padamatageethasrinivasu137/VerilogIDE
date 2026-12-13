@@ -83,40 +83,9 @@ final class EditorTab: ObservableObject, Identifiable {
     var title: String { url.lastPathComponent }
 }
 
-final class FileNode: Identifiable, Hashable {
-    let url: URL
-    let isDirectory: Bool
-    var children: [FileNode]?
-    var id: URL { url }
-    var name: String { url.lastPathComponent }
-    init(url: URL, isDirectory: Bool, children: [FileNode]?) { self.url = url; self.isDirectory = isDirectory; self.children = children }
-    static func == (a: FileNode, b: FileNode) -> Bool { a.url == b.url }
-    func hash(into h: inout Hasher) { h.combine(url) }
+typealias FileNode = WorkspaceFileNode
 
-    private static let ignoredDirectoryNames: Set<String> = [
-        "build", "DerivedData", "node_modules", ".build", ".git"
-    ]
-
-    static func load(_ url: URL, depth: Int = 0) -> FileNode {
-        let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-        guard isDir else { return FileNode(url: url, isDirectory: false, children: nil) }
-        guard depth < 8 else { return FileNode(url: url, isDirectory: true, children: []) }
-        let items = (try? FileManager.default.contentsOfDirectory(
-            at: url,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        )) ?? []
-        let nodes = items.compactMap { item -> FileNode? in
-            let itemIsDirectory = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-            if itemIsDirectory && ignoredDirectoryNames.contains(item.lastPathComponent) { return nil }
-            return load(item, depth: depth + 1)
-        }.sorted {
-            if $0.isDirectory != $1.isDirectory { return $0.isDirectory }
-            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }
-        return FileNode(url: url, isDirectory: true, children: nodes)
-    }
-
+extension WorkspaceFileNode {
     var icon: String {
         if isDirectory { return "folder" }
         let ext = url.pathExtension.lowercased()

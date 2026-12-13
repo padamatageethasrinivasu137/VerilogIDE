@@ -129,8 +129,14 @@ final class AppState: ObservableObject {
     /// Rebuilds the workspace snapshot and keeps a watcher on each visible directory.
     /// This catches filesystem changes made by the IDE, Finder, and drag-and-drop.
     func refreshTrees(selecting preferredSelection: URL? = nil) {
-        rootNodes = roots.compactMap { root in
+        let snapshot = roots.compactMap { root in
             FileManager.default.fileExists(atPath: root.path) ? FileNode.load(root) : nil
+        }
+        // Structural equality includes descendant names. Watcher echoes
+        // with an identical snapshot must not churn the outline or selection.
+        if rootNodes != snapshot {
+            sidebarSelectionRequest &+= 1
+            rootNodes = snapshot
         }
         var validDirectories = Set<URL>()
         func collectDirectories(_ node: FileNode) {
@@ -139,11 +145,14 @@ final class AppState: ObservableObject {
             for child in node.children ?? [] { collectDirectories(child) }
         }
         rootNodes.forEach(collectDirectories)
-        expandedDirectories.formIntersection(validDirectories)
+        let validPaths = Set(validDirectories.map(\.path))
+        let expansion = Set(expandedDirectories.filter { validPaths.contains($0.standardizedFileURL.path) })
+        if expandedDirectories != expansion { expandedDirectories = expansion }
 
         if let preferredSelection,
            FileManager.default.fileExists(atPath: preferredSelection.path) {
-            selection = preferredSelection.standardizedFileURL
+            let next = preferredSelection.standardizedFileURL
+            if selection != next { selection = next }
         } else if let selection,
                   !FileManager.default.fileExists(atPath: selection.path) {
             self.selection = nil
@@ -399,6 +408,27 @@ final class AppState: ObservableObject {
         }
     }
 
+    func isSidebarDirectoryExpanded(_ url: URL) -> Bool {
+        expandedDirectories.contains { $0.standardizedFileURL.path == url.standardizedFileURL.path }
+    }
+
+    /// The disclosure button only requests a model change. No nested
+    /// DisclosureGroup owns or caches a separate subtree.
+    func toggleSidebarDirectory(_ url: URL) {
+        let target = url.standardizedFileURL
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.roots.contains(where: { DocumentSafety.contains($0, target) }) else { return }
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: target.path, isDirectory: &isDirectory),
+                  isDirectory.boolValue else { return }
+            if self.isSidebarDirectoryExpanded(target) {
+                self.expandedDirectories = Set(self.expandedDirectories.filter { $0.standardizedFileURL.path != target.path })
+            } else {
+                self.expandedDirectories.insert(target)
+            }
+        }
+    }
+
     enum SidebarFileAction {
         case rename
         case delete(permanently: Bool)
@@ -631,11 +661,16 @@ final class AppState: ObservableObject {
 
     private func applyPathRemap(from source: URL, to destination: URL) {
         for tab in tabs {
-            tab.url = remapPath(tab.url, from: source, to: destination)
+            let next = remapPath(tab.url, from: source, to: destination)
+            guard next.path != tab.url.standardizedFileURL.path else { continue }
+            tab.url = next
             tab.diskDate = (try? FileManager.default.attributesOfItem(atPath: tab.url.path))?[.modificationDate] as? Date
             tab.missingOnDisk = false
         }
-        if let selection { self.selection = remapPath(selection, from: source, to: destination) }
+        if let selection {
+            let next = remapPath(selection, from: source, to: destination)
+            if next.path != selection.standardizedFileURL.path { self.selection = next }
+        }
         expandedDirectories = Set(expandedDirectories.map { remapPath($0, from: source, to: destination) })
         diagnostics = diagnostics.map { diagnostic in
             guard !diagnostic.file.isEmpty else { return diagnostic }
@@ -729,12 +764,15 @@ final class AppState: ObservableObject {
             return
         }
 
-        if preservingDestinationName != nil, moved.count == 1 {
-            selection = moved[0].1
-        }
-        refreshTrees(selecting: selection)
+        let preferredSelection = preservingDestinationName != nil && moved.count == 1
+            ? moved[0].1 : selection
+        refreshTrees(selecting: preferredSelection)
         refreshProject()
-        statusText = moved.count == 1 ? "Moved \(moved[0].1.lastPathComponent)" : "Moved \(moved.count) items"
+        if preservingDestinationName != nil && moved.count == 1 {
+            statusText = "Renamed to \(moved[0].1.lastPathComponent)"
+        } else {
+            statusText = moved.count == 1 ? "Moved \(moved[0].1.lastPathComponent)" : "Moved \(moved.count) items"
+        }
         if !failures.isEmpty { showError("Some items could not be moved", failures.joined(separator: "\n")) }
     }
 

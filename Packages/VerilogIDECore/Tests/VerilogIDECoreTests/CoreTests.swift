@@ -181,4 +181,39 @@ final class CoreTests: XCTestCase {
         XCTAssertFalse(index.instantiates("standalone", from: simulation))
         XCTAssertEqual(index.dependencies(of: "simulation")?.files.count, 3)
     }
+    func testWaveformLaunchReportsEarlyFailureAndUsesDocumentedFlags() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("wave launch \(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let vcd = root.appendingPathComponent("test.vcd")
+        let save = root.appendingPathComponent("test.gtkw")
+        try Data().write(to: vcd)
+        try Data().write(to: save)
+        let launcher = root.appendingPathComponent("fake-gtkwave")
+        let script = """
+        #!/bin/sh
+        if [ "$1" != "-f" ] || [ "$2" != "$PWD/test.vcd" ] || [ "$3" != "-a" ] || [ "$4" != "$PWD/test.gtkw" ] || [ "$5" != "-r" ] || [ ! -f "$6" ]; then
+            echo 'unexpected launch arguments' >&2
+            exit 9
+        fi
+        echo 'mock GTK initialization failed' >&2
+        exit 7
+        """
+        try script.write(to: launcher, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: launcher.path)
+        let locator = ToolLocator()
+        locator.setOverride(launcher.path, for: .gtkwave)
+        do {
+            _ = try await WaveformManager(locator: locator).launch(vcd: vcd, saveFile: save)
+            XCTFail("A failed launcher must not report success")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("status 7"))
+            XCTAssertTrue(error.localizedDescription.contains("mock GTK initialization failed"))
+        }
+        try "#!/bin/sh\nexit 0\n".write(to: launcher, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: launcher.path)
+        let result = try await WaveformManager(locator: locator).launch(vcd: vcd, saveFile: save)
+        if case .handedOff = result {} else { XCTFail("An early successful exit is only a handoff") }
+    }
 }

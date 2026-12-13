@@ -307,7 +307,10 @@ extension AppState {
 
 
     func openWaveform(vcdURL: URL? = nil) {
+        guard !isOpeningWaveform else { return }
+        isOpeningWaveform = true
         Task {
+            defer { isOpeningWaveform = false }
             var url = vcdURL ?? lastVCD?.url
 
             if url == nil {
@@ -370,23 +373,21 @@ extension AppState {
                     to: save
                 )
 
-                try await waveform.launch(
-                    vcd: url,
-                    saveFile: save
-                )
-
-                log(
-                    .sim,
-                    LogLine(
-                        "Opened \(url.lastPathComponent) in GTKWave with \(min(400, chosen.count)) ordered signals.",
-                        .success
-                    )
-                )
+                let result = try await waveform.launch(vcd: url, saveFile: save)
+                let message: String
+                switch result {
+                case .running:
+                    message = "GTKWave process started for \(url.lastPathComponent)."
+                case .handedOff:
+                    message = "GTKWave launcher returned successfully for \(url.lastPathComponent)."
+                }
+                log(.sim, LogLine("\(message) Prepared \(min(400, chosen.count)) ordered signals; window visibility is not verified.", .info))
 
             } catch {
                 log(.sim, LogLine(error.localizedDescription, .error))
                 bottomTab = .simulation
                 showBottomPanel = true
+                showError("Could not open GTKWave", error.localizedDescription + "\n\nThe simulation output is preserved. Open the VCD manually in GTKWave or check the configured tool path.")
             }
         }
     }

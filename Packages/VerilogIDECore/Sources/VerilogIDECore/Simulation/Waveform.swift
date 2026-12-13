@@ -98,6 +98,11 @@ public enum WaveformError: LocalizedError {
     }
 }
 
+public enum WaveformLaunchResult: Sendable {
+    case running
+    case handedOff
+}
+
 public final class WaveformManager: @unchecked Sendable {
     private let locator: ToolLocator
     private let lock = NSLock()
@@ -182,80 +187,82 @@ public final class WaveformManager: @unchecked Sendable {
         try s.write(to: url, atomically: true, encoding: .utf8)
     }
 
-    /// Launches GTKWave with the generated save file and applies Zoom Full after the VCD is loaded.
-
-    public func launch(vcd: URL, saveFile: URL?) async throws {
-        guard let exe = locator.locate(.gtkwave) else {
-            throw WaveformError.gtkwaveMissing
-        }
-
-        guard FileManager.default.fileExists(atPath: vcd.path) else {
-            throw WaveformError.missing(vcd)
-        }
-
-        if let saveFile,
-           !FileManager.default.fileExists(atPath: saveFile.path) {
-            throw WaveformError.missing(saveFile)
-        }
-
-        let previous = lock.withLock {
-            let previous = launched
-            launched = nil
-            return previous
-        }
-
-        if let previous, previous.isRunning {
-            previous.terminate()
-        }
+    /// Request a viewer launch, retaining bounded startup diagnostics. Neither
+    /// a running process nor a successful launcher handoff proves a GUI is visible.
+    @discardableResult
+    public func launch(vcd: URL, saveFile: URL?) async throws -> WaveformLaunchResult {
+        guard let exe = locator.locate(.gtkwave) else { throw WaveformError.gtkwaveMissing }
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: vcd.path) else { throw WaveformError.missing(vcd) }
+        if let saveFile, !fm.fileExists(atPath: saveFile.path) { throw WaveformError.missing(saveFile) }
 
         let process = Process()
-        var arguments = [vcd.path]
-
+        // Use documented short options, not the invalid single-dash long "-rcfile".
+        var arguments = ["-f", vcd.path]
         if let saveFile {
-            arguments.append(saveFile.path)
+            arguments += ["-a", saveFile.path]
+            let rcFile = saveFile.deletingPathExtension().appendingPathExtension("gtkwaverc")
+            do {
+                try "do_initial_zoom_fit 1\n".write(to: rcFile, atomically: true, encoding: .utf8)
+            } catch {
+                throw WaveformError.launchFailed("Could not write GTKWave zoom configuration: \(error.localizedDescription)")
+            }
+            arguments += ["-r", rcFile.path]
         }
-
-        // GTKWave reads the RC file after loading the dump/save file.
-        // This enables an initial full-range zoom in the waveform pane.
-        let rcBase = (saveFile ?? vcd).deletingPathExtension()
-        let rcFile = rcBase.appendingPathExtension("gtkwaverc")
-        do {
-            try "do_initial_zoom_fit 1\n".write(to: rcFile, atomically: true, encoding: .utf8)
-        } catch {
-            throw WaveformError.launchFailed("Could not write GTKWave zoom configuration: \(error.localizedDescription)")
-        }
-        arguments.insert(contentsOf: ["-rcfile", rcFile.path], at: 0)
 
         if exe.hasSuffix(".app") {
             process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            process.arguments = ["-a", exe, "--args"] + arguments
+            // A new instance receives these arguments; reusing an existing instance
+            // via open --args may ignore them. Never terminate an existing viewer.
+            process.arguments = ["-n", "-a", exe, "--args"] + arguments
         } else {
             process.executableURL = URL(fileURLWithPath: exe)
             process.arguments = arguments
         }
-
+        process.currentDirectoryURL = vcd.deletingLastPathComponent()
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = locator.enrichedPath(base: environment["PATH"])
         process.environment = environment
-
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
 
+        // Drain both streams continuously so verbose launchers cannot block on a
+        // full pipe. Keep only the most recent 16 KiB for startup error reporting.
+        let output = Pipe()
+        let tail = Locked<Data>(Data())
+        process.standardOutput = output
+        process.standardError = output
+        output.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty { handle.readabilityHandler = nil; return }
+            tail.with { buffer in
+                buffer.append(data)
+                if buffer.count > 16_384 { buffer.removeFirst(buffer.count - 16_384) }
+            }
+        }
         do {
             try process.run()
         } catch {
-            throw WaveformError.launchFailed(error.localizedDescription)
+            output.fileHandleForReading.readabilityHandler = nil
+            throw WaveformError.launchFailed("\(exe): \(error.localizedDescription)")
         }
-
-        // GTKWave may hand off its GUI and terminate the original
-        // launcher process. Its exit status is not a reliable
-        // indication of whether the GUI was opened successfully.
-        try? await Task.sleep(nanoseconds: 300_000_000)
-
-        lock.withLock {
-            launched = process.isRunning ? process : nil
+        // Close the parent's writer; the launched process owns its duplicate.
+        try? output.fileHandleForWriting.close()
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        if !process.isRunning {
+            if process.terminationStatus != 0 || process.terminationReason != .exit {
+                // Give the reader a bounded opportunity to consume the final bytes.
+                try await Task.sleep(nanoseconds: 100_000_000)
+                let diagnostic = String(decoding: tail.get, as: UTF8.self)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let detail = diagnostic.isEmpty ? "No startup diagnostic was emitted." : diagnostic
+                throw WaveformError.launchFailed("\(exe) exited with status \(process.terminationStatus). \(detail)")
+            }
+            return .handedOff
         }
+        // Keep the most recent live process for observation, without closing
+        // an existing viewer or claiming that its GUI has been displayed.
+        lock.withLock { launched = process }
+        return .running
     }
 
 }

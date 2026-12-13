@@ -30,6 +30,7 @@ final class AppState: ObservableObject {
     @Published var diagnostics: [Diagnostic] = []
     @Published var logs: [LogChannel: [LogLine]] = [:]
     @Published var lastVCD: VCDInfo?
+    @Published var isOpeningWaveform = false
     @Published var selectedSignals: Set<String> = []
     @Published var signalOrder: [String] = []
     @Published var diagnosticHighlight: JumpRequest?

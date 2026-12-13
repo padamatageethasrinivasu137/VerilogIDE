@@ -63,7 +63,7 @@ Baseline: 840a338, 2026-12-13. P00 implementation in progress. IDs are stable; d
 - [ ] SIM-07 Testbench generation and wrapper never modify existing source; output paths safe, isolated and recorded.
 - [ ] SIM-08 Project switch mid-run cannot redirect log/history/results; generated tree refresh reliable.
 - [ ] WAVE-01 Validate VCD, handle missing/invalid/time-zero/large headers, signal metadata and ordering.
-- [ ] WAVE-02 Reliable GTKWave launch/save config and zoom, optional dependency; helpful manual open if absent.
+- [ ] WAVE-02 Reliable GTKWave launch/save config and zoom, optional dependency; helpful manual open if absent. P00 hotfix for false launch success; owner GTKWave retest pending.
 - [ ] WAVE-03 Old waveform distinct from current run; no stale success after fail, stop or clean.
 - [ ] P04-GATE Actual Icarus regression scenarios (valid, invalid, missing/multiple TB, wrapper, timeout, stop, spaces, SV).
 

@@ -47,13 +47,21 @@ struct VerilogIDEApp: App {
             }
             CommandMenu("File Operations") {
                 Button("Import Copies…") { app.importFiles() }
+                Button("Copy Selected Files") { app.copySidebarItems(app.sidebarTargets()) }
+                    .disabled(app.sidebarSelections.isEmpty)
+                Button("Cut Selected Files") { app.copySidebarItems(app.sidebarTargets(), cut: true) }
+                    .disabled(app.sidebarSelections.isEmpty)
+                Button("Paste Files") {
+                    if let directory = app.targetDirectory(for: app.fileOperationTarget) { app.pasteSidebarItems(into: directory) }
+                }.disabled(app.roots.isEmpty || app.sidebarSelections.count > 1)
+                Divider()
                 Button("Rename…") {
                     if let url = app.fileOperationTarget { app.promptRename(url) }
                 }
-                .disabled(app.fileOperationTarget == nil)
+                .disabled(app.fileOperationTarget == nil || app.sidebarSelections.count > 1)
 
                 Button("Duplicate") {
-                    if let url = app.fileOperationTarget { app.duplicate(url) }
+                    if let url = app.fileOperationTarget { app.duplicateItems(app.sidebarTargets(for: url)) }
                 }
                 .disabled(app.fileOperationTarget == nil)
 
@@ -61,14 +69,14 @@ struct VerilogIDEApp: App {
 
                 Button("Move to Trash") {
                     if let url = app.fileOperationTarget {
-                        app.confirmDelete(url, permanently: false)
+                        app.confirmDelete(app.sidebarTargets(for: url), permanently: false)
                     }
                 }
                 .disabled(app.fileOperationTarget == nil)
 
                 Button("Delete Permanently…") {
                     if let url = app.fileOperationTarget {
-                        app.confirmDelete(url, permanently: true)
+                        app.confirmDelete(app.sidebarTargets(for: url), permanently: true)
                     }
                 }
                 .disabled(app.fileOperationTarget == nil)

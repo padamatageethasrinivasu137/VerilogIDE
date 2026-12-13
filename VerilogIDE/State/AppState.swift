@@ -11,8 +11,22 @@ final class AppState: ObservableObject {
     @Published var roots: [URL] = []
     @Published var rootNodes: [FileNode] = []
     @Published var selection: URL? {
-        didSet { selectionRevision &+= 1 }
+        didSet {
+            selectionRevision &+= 1
+            if !updatingSidebarSelection {
+                let next = Set(selection.map { [$0.standardizedFileURL] } ?? [])
+                if sidebarSelections != next { sidebarSelections = next }
+            }
+        }
     }
+    @Published private(set) var sidebarSelections: Set<URL> = []
+    private var updatingSidebarSelection = false
+    private struct CutEntry {
+        let url: URL
+        let identity: WorkspaceTransfer.Identity
+    }
+    private var cutEntries: [CutEntry] = []
+    private var cutPasteboardChange: Int?
     private var selectionRevision: UInt64 = 0
     private var sidebarSelectionRequest: UInt64 = 0
     @Published var expandedDirectories: Set<URL> = []
@@ -152,10 +166,13 @@ final class AppState: ObservableObject {
         if let preferredSelection,
            FileManager.default.fileExists(atPath: preferredSelection.path) {
             let next = preferredSelection.standardizedFileURL
-            if selection != next { selection = next }
-        } else if let selection,
-                  !FileManager.default.fileExists(atPath: selection.path) {
-            self.selection = nil
+            if sidebarSelections != [next] { setSidebarSelections([next]) }
+        } else {
+            let surviving = Set(sidebarSelections.filter { url in
+                FileManager.default.fileExists(atPath: url.path) &&
+                roots.contains(where: { DocumentSafety.contains($0, url) })
+            })
+            setSidebarSelections(surviving)
         }
 
         synchronizeDirectoryWatchers()
@@ -391,20 +408,136 @@ final class AppState: ObservableObject {
     /// processing a view update. Do not publish from that callback. Only the
     /// latest request survives, and a newer programmatic selection invalidates
     /// pending outline writes (e.g. rename, delete or workspace close).
-    func requestSidebarSelection(_ proposed: URL?) {
+    private func setSidebarSelections(_ next: Set<URL>) {
+        guard sidebarSelections != next else { return }
+        updatingSidebarSelection = true
+        defer { updatingSidebarSelection = false }
+        sidebarSelections = next
+        selectionRevision &+= 1
+        let primary = selection.flatMap { next.contains($0) ? $0 : nil } ?? next.sorted { $0.path < $1.path }.first
+        if selection != primary { selection = primary }
+    }
+
+    func requestSidebarSelection(_ proposed: Set<URL>) {
         sidebarSelectionRequest &+= 1
         let request = sidebarSelectionRequest
         let revision = selectionRevision
-        let next = proposed?.standardizedFileURL
+        let next = Set(proposed.map(\.standardizedFileURL))
         DispatchQueue.main.async { [weak self] in
             guard let self, self.sidebarSelectionRequest == request,
-                  self.selectionRevision == revision,
-                  self.selection != next else { return }
-            if let next {
-                guard FileManager.default.fileExists(atPath: next.path),
-                      self.roots.contains(where: { DocumentSafety.contains($0, next) }) else { return }
+                  self.selectionRevision == revision else { return }
+            guard next.allSatisfy({ url in
+                FileManager.default.fileExists(atPath: url.path) &&
+                self.roots.contains(where: { DocumentSafety.contains($0, url) })
+            }) else { return }
+            self.setSidebarSelections(next)
+        }
+    }
+
+    func sidebarTargets(for row: URL? = nil) -> [URL] {
+        if let row, !sidebarSelections.contains(row.standardizedFileURL) { return [row] }
+        return WorkspaceTransfer.topLevel(Array(sidebarSelections))
+    }
+
+    private func isMutableWorkspaceItem(_ url: URL) -> Bool {
+        roots.contains(where: { DocumentSafety.contains($0, url) }) &&
+        !roots.contains(where: { DocumentSafety.contains(url, $0) })
+    }
+
+    func copySidebarItems(_ urls: [URL], cut: Bool = false) {
+        let items = WorkspaceTransfer.topLevel(urls)
+        guard !items.isEmpty else { return }
+        do {
+            let entries = try items.map { url -> CutEntry in
+                guard isMutableWorkspaceItem(url) else { throw WorkspaceTransfer.Failure.invalidItem }
+                return CutEntry(url: url, identity: try WorkspaceTransfer.identity(url))
             }
-            self.selection = next
+            let board = NSPasteboard.general
+            board.clearContents()
+            guard board.writeObjects(items.map { $0 as NSURL }) else {
+                cutEntries = []; cutPasteboardChange = nil
+                showError("Clipboard unavailable", "Could not write file URLs to the clipboard.")
+                return
+            }
+            cutEntries = cut ? entries : []
+            cutPasteboardChange = cut ? board.changeCount : nil
+            statusText = cut ? "Cut \(items.count) item(s) — Paste to move" : "Copied \(items.count) item(s)"
+        } catch { showError("Clipboard action blocked", error.localizedDescription) }
+    }
+
+    /// External clipboard URLs are always copied. Cut is session-local,
+    /// requires an unchanged pasteboard, and verifies the original identities.
+    func pasteSidebarItems(into directory: URL) {
+        guard roots.contains(where: { DocumentSafety.contains($0, directory) }) else {
+            showError("Paste blocked", "Choose a folder inside the workspace."); return
+        }
+        let board = NSPasteboard.general
+        if cutPasteboardChange == board.changeCount, !cutEntries.isEmpty {
+            let entries = cutEntries
+            let clipboardRevision = board.changeCount
+            do {
+                for entry in entries {
+                    guard isMutableWorkspaceItem(entry.url),
+                          try WorkspaceTransfer.identity(entry.url) == entry.identity else {
+                        throw WorkspaceTransfer.Failure.invalidItem
+                    }
+                }
+            } catch {
+                showError("Cut items changed", "The original selection is no longer valid. Cut the items again."); return
+            }
+            let candidates = entries.map(\.url).filter {
+                $0.deletingLastPathComponent().standardizedFileURL.path != directory.standardizedFileURL.path
+            }
+            if candidates.isEmpty {
+                statusText = "Items are already in this folder"
+                cutEntries = []; cutPasteboardChange = nil
+                if board.changeCount == clipboardRevision { board.clearContents() }
+                return
+            }
+            let moved = move(candidates, into: directory, preservingDestinationName: nil)
+            if !moved.isEmpty {
+                // Keep only failed cut entries for retry. Never overwrite
+                // clipboard data another application supplied during a move.
+                let done = Set(moved.map(\.path))
+                cutEntries = entries.filter { candidates.contains($0.url) && !done.contains($0.url.path) }
+                if board.changeCount == clipboardRevision {
+                    board.clearContents()
+                    if !cutEntries.isEmpty && board.writeObjects(cutEntries.map { $0.url as NSURL }) {
+                        cutPasteboardChange = board.changeCount
+                    } else { cutEntries = []; cutPasteboardChange = nil }
+                } else { cutEntries = []; cutPasteboardChange = nil }
+            }
+            return
+        }
+        cutEntries = []; cutPasteboardChange = nil
+        let objects = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) ?? []
+        let urls = objects.compactMap { ($0 as? NSURL).map { $0 as URL } }.filter(\.isFileURL)
+        guard !urls.isEmpty else {
+            showError("No files to paste", "Copy files in Finder or the explorer first."); return
+        }
+        copyFiles(urls, into: directory)
+    }
+
+    /// Route only focused explorer shortcuts here, and defer publication.
+    func requestSidebarClipboardAction(_ key: String) {
+        let items = sidebarTargets()
+        let directory = sidebarSelections.count == 1 ? targetDirectory(for: selection) : (sidebarSelections.isEmpty ? activeProjectRoot : nil)
+        let revision = selectionRevision
+        let request = sidebarSelectionRequest
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.selectionRevision == revision, self.sidebarSelectionRequest == request,
+                  self.sheet == nil, self.alert == nil, !self.showPalette else { return }
+            switch key {
+            case "c": self.copySidebarItems(items)
+            case "x": self.copySidebarItems(items, cut: true)
+            case "d": self.duplicateItems(items)
+            case "v":
+                guard let directory else {
+                    self.showError("Choose a destination", "Select one folder or file before pasting."); return
+                }
+                self.pasteSidebarItems(into: directory)
+            default: break
+            }
         }
     }
 
@@ -423,6 +556,10 @@ final class AppState: ObservableObject {
                   isDirectory.boolValue else { return }
             if self.isSidebarDirectoryExpanded(target) {
                 self.expandedDirectories = Set(self.expandedDirectories.filter { $0.standardizedFileURL.path != target.path })
+                let surviving = Set(self.sidebarSelections.filter { !$0.path.hasPrefix(target.path + "/") })
+                if surviving != self.sidebarSelections {
+                    self.setSidebarSelections(surviving.isEmpty ? [target] : surviving)
+                }
             } else {
                 self.expandedDirectories.insert(target)
             }
@@ -453,9 +590,10 @@ final class AppState: ObservableObject {
 
             switch action {
             case .rename:
+                guard self.sidebarSelections.count == 1 else { return }
                 self.promptRename(target)
             case .delete(let permanently):
-                self.confirmDelete(target, permanently: permanently)
+                self.confirmDelete(self.sidebarTargets(), permanently: permanently)
             }
         }
     }
@@ -667,10 +805,7 @@ final class AppState: ObservableObject {
             tab.diskDate = (try? FileManager.default.attributesOfItem(atPath: tab.url.path))?[.modificationDate] as? Date
             tab.missingOnDisk = false
         }
-        if let selection {
-            let next = remapPath(selection, from: source, to: destination)
-            if next.path != selection.standardizedFileURL.path { self.selection = next }
-        }
+        setSidebarSelections(Set(sidebarSelections.map { remapPath($0, from: source, to: destination) }))
         expandedDirectories = Set(expandedDirectories.map { remapPath($0, from: source, to: destination) })
         diagnostics = diagnostics.map { diagnostic in
             guard !diagnostic.file.isEmpty else { return diagnostic }
@@ -700,19 +835,20 @@ final class AppState: ObservableObject {
         move(urls, into: dir, preservingDestinationName: nil)
     }
 
-    private func move(_ urls: [URL], into dir: URL, preservingDestinationName: String?) {
+    @discardableResult
+    private func move(_ urls: [URL], into dir: URL, preservingDestinationName: String?) -> [URL] {
         let fm = FileManager.default
         let destinationDirectory = dir.standardizedFileURL
         guard roots.contains(where: { DocumentSafety.contains($0, destinationDirectory) }) else {
             showError("Move blocked", "The destination is outside the open workspace.")
-            return
+            return []
         }
         var destinationIsDirectory: ObjCBool = false
         guard fm.fileExists(atPath: destinationDirectory.path, isDirectory: &destinationIsDirectory),
               destinationIsDirectory.boolValue else {
             showError("Move failed", "The destination folder no longer exists.")
             refreshTrees()
-            return
+            return []
         }
 
         var moved: [(URL, URL)] = []
@@ -753,11 +889,11 @@ final class AppState: ObservableObject {
         guard !moved.isEmpty else {
             if !failures.isEmpty { showError("Move failed", failures.joined(separator: "\n")) }
             refreshTrees(); checkDiskChanges()
-            return
+            return []
         }
 
         let preferredSelection = preservingDestinationName != nil && moved.count == 1
-            ? moved[0].1 : selection
+            ? moved[0].1 : nil
         refreshTrees(selecting: preferredSelection)
         refreshProject()
         if preservingDestinationName != nil && moved.count == 1 {
@@ -766,114 +902,91 @@ final class AppState: ObservableObject {
             statusText = moved.count == 1 ? "Moved \(moved[0].1.lastPathComponent)" : "Moved \(moved.count) items"
         }
         if !failures.isEmpty { showError("Some items could not be moved", failures.joined(separator: "\n")) }
+        return moved.map { $0.0 }
     }
 
-    func duplicate(_ url: URL) {
-        guard roots.contains(where: { DocumentSafety.contains($0, url) }),
-              !roots.contains(where: { DocumentSafety.contains(url, $0) }) else { showError("Duplicate blocked", "Select an item inside the workspace."); return }
+    func duplicate(_ url: URL) { duplicateItems([url]) }
+
+    func duplicateItems(_ urls: [URL]) {
+        var copies: [URL] = []
+        var failures: [String] = []
+        for item in WorkspaceTransfer.topLevel(urls) {
+            do {
+                guard isMutableWorkspaceItem(item) else { throw WorkspaceTransfer.Failure.invalidItem }
+                copies.append(try WorkspaceTransfer.copy(item, into: item.deletingLastPathComponent(), alwaysDuplicate: true))
+            } catch { failures.append("\(item.lastPathComponent): \(error.localizedDescription)") }
+        }
+        refreshTrees()
+        if !copies.isEmpty {
+            setSidebarSelections(Set(copies))
+            statusText = "Duplicated \(copies.count) item(s) from disk"
+        }
+        if !failures.isEmpty { showError("Duplicate failed", failures.joined(separator: "\n")) }
+    }
+
+    func confirmDelete(_ url: URL, permanently: Bool = false) { confirmDelete([url], permanently: permanently) }
+
+    func confirmDelete(_ urls: [URL], permanently: Bool = false) {
+        let targets = WorkspaceTransfer.topLevel(urls)
+        guard !targets.isEmpty else { return }
         do {
-            let dest = try WorkspaceTransfer.copy(url, into: url.deletingLastPathComponent(), alwaysDuplicate: true)
-            refreshTrees(selecting: dest)
-            statusText = "Duplicated \(dest.lastPathComponent)"
-        } catch { showError("Duplicate failed", error.localizedDescription) }
-    }
-
-    func confirmDelete(_ url: URL, permanently: Bool = false) {
-        let target = url.standardizedFileURL
-        guard roots.contains(where: { DocumentSafety.contains($0, target) }),
-              !roots.contains(where: { DocumentSafety.contains(target, $0) }) else {
-            showError("Delete blocked", "Workspace roots and items outside the workspace cannot be deleted here.")
-            return
-        }
-        let title = target.lastPathComponent
-        let affectedTabs = tabs.filter { tab in
-            let path = tab.url.standardizedFileURL.path
-            let targetPath = target.path
-            return path == targetPath || path.hasPrefix(targetPath + "/")
-        }
-        let dirtyCount = affectedTabs.filter(\.isDirty).count
-
-        let alertTitle = permanently
-            ? "Permanently delete “\(title)”?"
-            : "Move “\(title)” to the Trash?"
-        let alertMessage: String
-
-        if permanently {
-            alertMessage = dirtyCount > 0
-                ? "This cannot be undone. \(dirtyCount) open tab(s) contain unsaved changes that will be discarded."
-                : "This action cannot be undone."
-        } else {
-            alertMessage = dirtyCount > 0
-                ? "The item can be restored from the Trash. \(dirtyCount) open tab(s) contain unsaved changes that will be discarded."
-                : "You can restore it from the Trash."
-        }
-
-        alert = AppAlert(
-            title: alertTitle,
-            message: alertMessage,
-            actions: [
-                AlertAction(
-                    title: permanently ? "Delete Permanently" : "Move to Trash",
-                    role: .destructive
-                ) {
-                    self.performDelete(target, permanently: permanently)
-                },
-                AlertAction(title: "Cancel", role: .cancel)
-            ]
-        )
-    }
-
-    private func performDelete(_ target: URL, permanently: Bool) {
-        let fm = FileManager.default
-        let targetPath = target.standardizedFileURL.path
-
-        guard roots.contains(where: { DocumentSafety.contains($0, target) }),
-              !roots.contains(where: { DocumentSafety.contains(target, $0) }) else {
-            showError("Delete blocked", "The item is no longer safely inside the workspace.")
-            return
-        }
-        guard fm.fileExists(atPath: targetPath) else {
-            showError("Delete failed", "The selected item no longer exists.")
-            refreshTrees()
-            return
-        }
-
-        do {
-            if permanently {
-                try fm.removeItem(at: target)
-            } else {
-                var resultingURL: NSURL?
-                try fm.trashItem(at: target, resultingItemURL: &resultingURL)
+            let identities = try targets.map { url -> WorkspaceTransfer.Identity in
+                guard isMutableWorkspaceItem(url) else { throw WorkspaceTransfer.Failure.invalidItem }
+                return try WorkspaceTransfer.identity(url)
             }
-
-            let tabsToClose = tabs.filter { tab in
-                let tabPath = tab.url.standardizedFileURL.path
-                return tabPath == targetPath || tabPath.hasPrefix(targetPath + "/")
-            }
-            for tab in tabsToClose { close(tab, force: true) }
-
-            if let selectedPath = selection?.standardizedFileURL.path,
-               selectedPath == targetPath || selectedPath.hasPrefix(targetPath + "/") {
-                selection = nil
-            }
-
-            if let highlightedPath = diagnosticHighlight?.url.standardizedFileURL.path,
-               highlightedPath == targetPath || highlightedPath.hasPrefix(targetPath + "/") {
-                diagnosticHighlight = nil
-            }
-
-            refreshTrees()
-            refreshProject()
-            statusText = permanently
-                ? "Permanently deleted \(target.lastPathComponent)"
-                : "Moved \(target.lastPathComponent) to Trash"
-        } catch {
-            showError(
-                permanently ? "Permanent deletion failed" : "Move to Trash failed",
-                error.localizedDescription
+            let affected = tabs.filter { tab in targets.contains { DocumentSafety.contains($0, tab.url) } }
+            let dirty = affected.filter(\.isDirty)
+            let dirtyBuffers = Dictionary(uniqueKeysWithValues: dirty.map { ($0.id, $0.text) })
+            let title = targets.count == 1 ? targets[0].lastPathComponent : "\(targets.count) items"
+            let names = targets.map(\.path).joined(separator: "\n")
+            let warning = dirty.isEmpty ? "" : "\n\n\(dirty.count) unsaved document(s) will be discarded only if deletion succeeds."
+            alert = AppAlert(
+                title: permanently ? "Permanently delete “\(title)”?" : "Move “\(title)” to the Trash?",
+                message: (permanently ? "This cannot be undone." : "You can restore the items from the Trash.") + "\n\n" + names + warning,
+                actions: [
+                    AlertAction(title: permanently ? "Delete Permanently" : "Move to Trash", role: .destructive) {
+                        self.performConfirmedDelete(targets, identities: identities, dirtyBuffers: dirtyBuffers, permanently: permanently)
+                    },
+                    AlertAction(title: "Cancel", role: .cancel)
+                ]
             )
-            refreshTrees()
+        } catch { showError("Delete blocked", error.localizedDescription) }
+    }
+
+    private func performConfirmedDelete(_ targets: [URL], identities: [WorkspaceTransfer.Identity], dirtyBuffers: [UUID: String], permanently: Bool) {
+        let fm = FileManager.default
+        // Validate the whole confirmation before any deletion.
+        do {
+            for (target, expected) in zip(targets, identities) {
+                guard isMutableWorkspaceItem(target), try WorkspaceTransfer.identity(target) == expected else {
+                    throw WorkspaceTransfer.Failure.invalidItem
+                }
+            }
+            let dirtyNow = tabs.filter { tab in tab.isDirty && targets.contains { DocumentSafety.contains($0, tab.url) } }
+            guard dirtyNow.allSatisfy({ dirtyBuffers[$0.id] == $0.text }) else {
+                showError("Documents changed", "Unsaved edits changed after confirmation. Review the files and confirm again."); return
+            }
+        } catch { showError("Delete canceled", "A selected item changed. Select it again. " + error.localizedDescription); return }
+
+        var removed: [URL] = []
+        var failures: [String] = []
+        for target in targets {
+            do {
+                if permanently { try fm.removeItem(at: target) }
+                else {
+                    var resultingURL: NSURL?
+                    try fm.trashItem(at: target, resultingItemURL: &resultingURL)
+                }
+                removed.append(target)
+                let path = target.path
+                let affected = tabs.filter { $0.url.path == path || $0.url.path.hasPrefix(path + "/") }
+                for tab in affected { close(tab, force: true) }
+                if let jump = diagnosticHighlight, jump.url.path == path || jump.url.path.hasPrefix(path + "/") { diagnosticHighlight = nil }
+            } catch { failures.append("\(target.lastPathComponent): \(error.localizedDescription)") }
         }
+        refreshTrees(); refreshProject()
+        statusText = permanently ? "Permanently deleted \(removed.count) item(s)" : "Moved \(removed.count) item(s) to Trash"
+        if !failures.isEmpty { showError("Some items could not be deleted", failures.joined(separator: "\n")) }
     }
 
     func importFiles(into dir: URL? = nil) {

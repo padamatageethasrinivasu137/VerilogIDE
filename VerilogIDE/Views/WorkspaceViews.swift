@@ -96,8 +96,8 @@ struct SidebarView: View {
     }
 
     private var projectList: some View {
-        List(selection: Binding<URL?>(
-            get: { app.selection },
+        List(selection: Binding<Set<URL>>(
+            get: { app.sidebarSelections },
             set: { app.requestSidebarSelection($0) }
         )) {
             ForEach(app.rootNodes) { root in
@@ -107,14 +107,14 @@ struct SidebarView: View {
         .listStyle(.sidebar)
         .focusable()
         .focused($sidebarFocused)
-        .onChange(of: app.selection) { _, newSelection in
-            guard let newSelection else { return }
+        .onChange(of: app.sidebarSelections) { _, selected in
+            guard selected.count == 1, let newSelection = selected.first else { return }
             var isDirectory: ObjCBool = false
             let exists = FileManager.default.fileExists(atPath: newSelection.path, isDirectory: &isDirectory)
             guard exists else { return }
             Task { @MainActor in
                 // Do not open a file from a superseded selection event.
-                guard app.selection == newSelection else { return }
+                guard app.sidebarSelections == selected else { return }
                 app.selectionChanged(newSelection)
             }
         }
@@ -130,9 +130,19 @@ struct SidebarView: View {
             return .handled
         }
         .onKeyPress(.return, phases: .down) { _ in
-            guard sidebarFocused, let selected = app.selection,
+            guard sidebarFocused, app.sidebarSelections.count == 1, let selected = app.selection,
                   FileManager.default.fileExists(atPath: selected.path) else { return .ignored }
             app.requestSidebarFileAction(.rename, for: selected)
+            return .handled
+        }
+        .onKeyPress(phases: .down) { press in
+            guard sidebarFocused, press.modifiers.contains(.command),
+                  !press.modifiers.contains(.control), !press.modifiers.contains(.shift),
+                  !press.modifiers.contains(.option) else { return .ignored }
+            let key = press.characters.lowercased()
+            guard ["c", "x", "v", "d"].contains(key),
+                  key == "v" || !app.sidebarSelections.isEmpty else { return .ignored }
+            app.requestSidebarClipboardAction(key)
             return .handled
         }
     }
@@ -255,20 +265,25 @@ struct FileRow: View {
 
                 Divider()
 
+                Button("Copy") { app.copySidebarItems(app.sidebarTargets(for: node.url)) }
+                Button("Cut") { app.copySidebarItems(app.sidebarTargets(for: node.url), cut: true) }
+                Button("Paste into Folder") { app.pasteSidebarItems(into: directory) }
+                Divider()
                 Button("Rename…") {
                     app.promptRename(node.url)
                 }
+                .disabled(app.sidebarTargets(for: node.url).count > 1)
 
                 Button("Duplicate") {
-                    app.duplicate(node.url)
+                    app.duplicateItems(app.sidebarTargets(for: node.url))
                 }
 
                 Button("Move to Trash", role: .destructive) {
-                    app.confirmDelete(node.url, permanently: false)
+                    app.confirmDelete(app.sidebarTargets(for: node.url), permanently: false)
                 }
 
                 Button("Delete Permanently…", role: .destructive) {
-                    app.confirmDelete(node.url, permanently: true)
+                    app.confirmDelete(app.sidebarTargets(for: node.url), permanently: true)
                 }
 
                 Divider()
@@ -295,6 +310,7 @@ struct FileRow: View {
                 }
         } else {
             row.contentShape(Rectangle())
+                .simultaneousGesture(TapGesture().onEnded { sidebarFocused = true })
         }
     }
 }

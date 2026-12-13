@@ -100,3 +100,5 @@ Baseline: 840a338, 2026-12-13. P00 manual acceptance pending; P01 implementation
 - [ ] P07-GATE Release complete and final report published.
 
 Next: verify BASE-04/05/06 and SCOPE-01/02 on macOS; P00 remains open. Do not check later gates without evidence.
+
+- [ ] ED-12 Validate independent AppKit gutter E09/E10 on owner Mac; code and line numbers visible together, no overlap, scroll/edit/wrap/resize aligned. Integrate into production only after acceptance.

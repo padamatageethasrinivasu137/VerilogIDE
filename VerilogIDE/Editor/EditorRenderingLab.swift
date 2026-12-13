@@ -140,16 +140,19 @@ private enum RenderingExperiment: String, CaseIterable, Identifiable {
     case explicitBaseline = "E06 — Explicit TextKit 1, no ruler"
     case explicitRuler = "E07 — Explicit TextKit 1 + ruler"
     case explicitCombined = "E08 — Explicit TextKit 1 + both"
+    case siblingGutter = "E09 — Independent gutter, TextKit 1"
+    case siblingHighlighted = "E10 — Independent gutter + highlighting"
 
     var id: String { rawValue }
     var explicitTextKit1: Bool {
-        [.explicitBaseline, .explicitRuler, .explicitCombined].contains(self)
+        [.explicitBaseline, .explicitRuler, .explicitCombined, .siblingGutter, .siblingHighlighted].contains(self)
     }
     var usesRealRuler: Bool {
         [.realRuler, .combined, .explicitRuler, .explicitCombined].contains(self)
     }
+    var usesIndependentGutter: Bool { self == .siblingGutter || self == .siblingHighlighted }
     var usesHighlight: Bool {
-        [.highlightOnly, .combined, .explicitCombined].contains(self)
+        [.highlightOnly, .combined, .explicitCombined, .siblingHighlighted].contains(self)
     }
 }
 
@@ -159,11 +162,13 @@ private final class RenderingLabModel: ObservableObject {
     @Published private(set) var report = ""
     @Published private(set) var experiment: RenderingExperiment = .baseline
     weak var scroll: NSScrollView?
+    weak var gutter: LabIndependentGutter?
 
     func run(_ mode: RenderingExperiment) {
         experiment = mode
         runID = UUID()
         scroll = nil
+        gutter = nil
     }
 
     /// Defer published-state changes outside NSViewRepresentable construction.
@@ -204,6 +209,9 @@ private final class RenderingLabModel: ObservableObject {
             "hidden=\(tv.isHiddenOrHasHiddenAncestor); alpha=\(tv.alphaValue); window=\(tv.window != nil)",
             "appearance=\(tv.effectiveAppearance.name.rawValue); textColor=\(String(describing: tv.textColor)); background=\(String(describing: tv.backgroundColor))"
         ]
+        if let gutter {
+            lines.append("independent.gutter.frame=\(NSStringFromRect(gutter.frame)); independent.scroll.frame=\(NSStringFromRect(scroll.frame)); siblingOverlap=\(gutter.frame.intersects(scroll.frame))")
+        }
         if inspectGlyphs {
             // Explicitly invasive, user-requested inspection; never use this to
             // measure the untouched TextKit 2 baseline.
@@ -224,12 +232,115 @@ private final class RenderingLabModel: ObservableObject {
     }
 }
 
+/// Candidate gutter is a sibling of the scroll view, never an NSRulerView.
+/// Keep the proven TextKit 1 engine and use its actual visual line fragments.
+/// Drawing is explicitly clipped even if the system does not clip NSViews.
+private final class LabIndependentGutter: NSView {
+    private weak var editor: NSTextView?
+    private weak var scroller: NSScrollView?
+    private var lineMap: EditorLineMap
+
+    override var isFlipped: Bool { true }
+
+    init(scroll: NSScrollView, editor: NSTextView) {
+        self.editor = editor
+        self.scroller = scroll
+        self.lineMap = EditorLineMap(editor.string)
+        super.init(frame: .zero)
+        scroll.contentView.postsBoundsChangedNotifications = true
+        scroll.contentView.postsFrameChangedNotifications = true
+        editor.postsFrameChangedNotifications = true
+        let nc = NotificationCenter.default
+        nc.addObserver(self, selector: #selector(invalidateGeometry(_:)), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        nc.addObserver(self, selector: #selector(invalidateGeometry(_:)), name: NSView.frameDidChangeNotification, object: scroll.contentView)
+        nc.addObserver(self, selector: #selector(invalidateGeometry(_:)), name: NSView.frameDidChangeNotification, object: editor)
+        nc.addObserver(self, selector: #selector(invalidateText(_:)), name: NSText.didChangeNotification, object: editor)
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    @objc private func invalidateGeometry(_ note: Notification) { needsDisplay = true }
+    @objc private func invalidateText(_ note: Notification) {
+        lineMap = EditorLineMap(editor?.string ?? "")
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSBezierPath(rect: bounds).addClip()
+        NSColor.controlBackgroundColor.setFill()
+        dirtyRect.intersection(bounds).fill()
+        NSColor.separatorColor.setFill()
+        NSRect(x: bounds.maxX - 1, y: bounds.minY, width: 1, height: bounds.height).fill()
+        guard let tv = editor, let scroll = scroller,
+              tv.window != nil, tv.window === window,
+              tv.textLayoutManager == nil,
+              let lm = tv.layoutManager, let tc = tv.textContainer,
+              scroll.contentSize.width > 0, bounds.height > 0 else { return }
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular),
+            .foregroundColor: NSColor.secondaryLabelColor
+        ]
+        let origin = tv.textContainerOrigin
+        let visible = tv.visibleRect.offsetBy(dx: -origin.x, dy: -origin.y)
+        func drawNumber(_ number: Int, fragment: NSRect) {
+            let label = "\(number)" as NSString
+            let size = label.size(withAttributes: attrs)
+            let center = tv.convert(NSPoint(x: 0, y: fragment.midY + origin.y), to: self).y
+            let y = center - size.height / 2
+            guard y + size.height >= bounds.minY, y <= bounds.maxY else { return }
+            label.draw(at: NSPoint(x: bounds.maxX - size.width - 8, y: y), withAttributes: attrs)
+        }
+        if tv.string.isEmpty {
+            drawNumber(1, fragment: NSRect(x: 0, y: 0, width: 0, height: lm.defaultLineHeight(for: tv.font ?? .monospacedSystemFont(ofSize: 13, weight: .regular))))
+            return
+        }
+        let glyphs = lm.glyphRange(forBoundingRect: visible, in: tc)
+        lm.enumerateLineFragments(forGlyphRange: glyphs) { rect, _, _, glyphRange, _ in
+            guard glyphRange.length > 0 else { return }
+            let character = lm.characterIndexForGlyph(at: glyphRange.location)
+            let position = self.lineMap.position(at: character)
+            if position.column == 1 { drawNumber(position.line, fragment: rect) }
+        }
+        if lm.extraLineFragmentTextContainer === tc,
+           lm.extraLineFragmentRect.height > 0,
+           lineMap.starts.last == lineMap.length {
+            drawNumber(lineMap.starts.count, fragment: lm.extraLineFragmentRect)
+        }
+    }
+}
+
+/// Non-overlapping constraints reserve the gutter's own 48 points.
+/// No change is made to the original eight experiments.
+private final class LabGutterHost: NSView {
+    init(scroll: NSScrollView, gutter: LabIndependentGutter) {
+        super.init(frame: .zero)
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        gutter.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(gutter)
+        addSubview(scroll)
+        NSLayoutConstraint.activate([
+            gutter.leadingAnchor.constraint(equalTo: leadingAnchor),
+            gutter.topAnchor.constraint(equalTo: topAnchor),
+            gutter.bottomAnchor.constraint(equalTo: bottomAnchor),
+            gutter.widthAnchor.constraint(equalToConstant: 48),
+            scroll.leadingAnchor.constraint(equalTo: gutter.trailingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+    }
+    required init?(coder: NSCoder) { nil }
+}
+
 private struct RenderingExperimentView: NSViewRepresentable {
     let experiment: RenderingExperiment
     let runID: UUID
     let model: RenderingLabModel
 
-    func makeNSView(context: Context) -> NSScrollView {
+    func makeNSView(context: Context) -> NSView {
         let scroll = NSTextView.scrollableTextView()
         scroll.borderType = .noBorder
         scroll.hasVerticalScroller = true
@@ -297,6 +408,14 @@ private struct RenderingExperimentView: NSViewRepresentable {
             scroll.hasVerticalRuler = true
             scroll.rulersVisible = true
         }
+        let root: NSView
+        if experiment.usesIndependentGutter {
+            let gutter = LabIndependentGutter(scroll: scroll, editor: tv)
+            model.gutter = gutter
+            root = LabGutterHost(scroll: scroll, gutter: gutter)
+        } else {
+            root = scroll
+        }
         model.snapshot("after ruler configuration", run: runID)
 
         DispatchQueue.main.async {
@@ -323,10 +442,10 @@ private struct RenderingExperimentView: NSViewRepresentable {
                 model.snapshot("settled +\(delay)s", run: runID)
             }
         }
-        return scroll
+        return root
     }
 
-    func updateNSView(_ nsView: NSScrollView, context: Context) {}
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 private struct RenderingLabView: View {

@@ -410,6 +410,8 @@ extension AppState {
                     vcd: url,
                     signals: Array(chosen.prefix(400)),
                     endTime: info.endTime,
+                    timescale: info.timescale,
+                    paneWidth: 900,
                     to: save
                 )
 

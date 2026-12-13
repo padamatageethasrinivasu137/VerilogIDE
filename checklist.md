@@ -6,9 +6,9 @@ Baseline: 840a338, 2026-12-13. P00 implementation in progress. IDs are stable; d
 - [x] BASE-01 Owner's Mac integration commit 840a338 verified on main.
 - [x] BASE-02 Owner authorized direct main development instead of a separate branch; planning HEAD e031a37 verified.
 - [x] BASE-03 Restore ignore protections (secrets, keys, backups, build outputs); keep local sample history out of commits.
-- [ ] BASE-04 Correct sample mux2 path; run verification in isolated temporary copies, without modifying user samples.
-- [ ] BASE-05 Run core tests, sample verification and native Xcode Debug build; record OS, Swift/Xcode and tool versions.
-- [ ] BASE-06 Add reproducible macOS CI/build/test scripts and document actual requirements. Workflow published at 60085aa; first run observed in progress; gate pending.
+- [x] BASE-04 Correct sample mux2 path; run verification in isolated temporary copies, without modifying user samples.
+- [x] BASE-05 Run core tests, sample verification and native Xcode Debug build; record OS, Swift/Xcode and tool versions.
+- [x] BASE-06 Add reproducible macOS CI/build/test scripts and document actual requirements. Workflow passed at 02891c4 and 0b68c78; see report.
 - [ ] SCOPE-01 Remove FPGA-only visible toolbar, commands, menu, palette, sheets, settings, panels and shortcuts; no automatic FPGA tool discovery in v1.
 - [ ] SCOPE-02 Verify shared core functionality and preserve legacy FPGA data/code without activating FPGA workflows.
 - [ ] P00-GATE Record baseline and scope verification.
@@ -65,7 +65,8 @@ Baseline: 840a338, 2026-12-13. P00 implementation in progress. IDs are stable; d
 - [ ] WAVE-01 Validate VCD, handle missing/invalid/time-zero/large headers, signal metadata and ordering.
 - [ ] WAVE-02 Reliable GTKWave launch/save config and zoom, optional dependency; helpful manual open if absent. P00 owner GTKWave retest passed: four ordered signals displayed, full 0–165 ns range. Failure-path CI regression and broader coverage pending.
 - [ ] WAVE-03 Old waveform distinct from current run; no stale success after fail, stop or clean.
-- [ ] WAVE-04 One viewer per canonical VCD path across source/testbench tabs and reruns; in-place reload/raise, different VCDs independent, closed viewer reopened. Owner confirms duplicate prevention; native foreground activation fix implemented; actual focus/reload retest pending.
+- [ ] WAVE-04 One viewer per canonical VCD path across source/testbench tabs and reruns; in-place reload/raise, different VCDs independent, closed viewer reopened. Owner confirms duplicate prevention; native foreground activation fix implemented; owner confirms foreground activation works; automatic reload remains unacknowledged.
+- [ ] WAVE-05 Default full-range Zoom Fit on opening; generated save-file fallback for affected GTKWave builds, owner retest pending.
 - [ ] P04-GATE Actual Icarus regression scenarios (valid, invalid, missing/multiple TB, wrapper, timeout, stop, spaces, SV).
 
 ## P05 — generated artifact cleanup

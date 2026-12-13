@@ -255,4 +255,19 @@ final class CoreTests: XCTestCase {
         _ = try await manager.launch(vcd: other, saveFile: nil)
         XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("launches.txt"), encoding: .utf8), "launch\nlaunch\n")
     }
+    func testWaveformSaveFileInitialZoomFallback() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vcd = root.appendingPathComponent("test.vcd")
+        let save = root.appendingPathComponent("test.gtkw")
+        let z = WaveformManager.initialZoom(endTime: 165_000, timescale: "1ps", paneWidth: 900)
+        XCTAssertEqual(pow(2, -z) * 900 / 200, 165_000, accuracy: 0.01)
+        XCTAssertEqual(WaveformManager.initialZoom(endTime: 100, timescale: "10ns", paneWidth: 200), -log2(1000), accuracy: 0.0001)
+        try WaveformManager.writeSaveFile(vcd: vcd, signals: [], endTime: 165_000, timescale: "1ps", to: save)
+        let text = try String(contentsOf: save, encoding: .utf8)
+        XCTAssertTrue(text.contains("[timestart] 0"))
+        XCTAssertTrue(text.contains("[timeend] 165000"))
+        XCTAssertTrue(text.contains("*-15."), text)
+    }
 }

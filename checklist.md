@@ -43,11 +43,11 @@ Baseline: 840a338, 2026-12-13. P00 manual acceptance pending; P01 implementation
 - [ ] P02-GATE Actual editor UI verification + regression tests, including prior blank-editor failure.
 
 ## P03 — native terminal
-- [ ] TERM-01 Evaluate native emulator (SwiftTerm candidate), license and pinned dependency; record decision.
+- [ ] TERM-01 SwiftTerm v1.10.1 (5c83a9d) selected and pinned; MIT license bundled, dependency build pending.
 - [ ] TERM-02 Real configured login shell, project/file cwd, stable session identity, useful launch/exit errors.
-- [ ] TERM-03 ANSI 16/256/truecolor, cursor/erase/scroll regions, alternate screen and appropriate TERM advertisement.
+- [ ] TERM-03 Replaced incomplete screen parser with native SwiftTerm view; actual macOS acceptance pending. ANSI 16/256/truecolor, cursor/erase/scroll regions, alternate screen and appropriate TERM advertisement.
 - [ ] TERM-04 UTF-8 split chunks, combining/wide characters, bracketed paste, ordered partial writes and output bounds.
-- [ ] TERM-05 Resize/SIGWINCH, Ctrl-C/Ctrl-D, job control, cleanup/reap on close/quit; no duplicate termination (P0).
+- [ ] TERM-05 Owned child monitor, ordered DispatchIO and guarded close implemented; lifecycle regression and runtime checks pending. Resize/SIGWINCH, Ctrl-C/Ctrl-D, job control, cleanup/reap on close/quit; no duplicate termination (P0).
 - [ ] TERM-06 Native selection/copy/paste, find, scrollback and clear; preserve scroll while reading historical output.
 - [ ] TERM-07 Multiple tabs/split panes, focused-session routing, shortcuts and independent working directories.
 - [ ] TERM-08 Verify zsh, Python REPL, git and available vim/nano/top; interactive TUI and high-volume output on macOS.

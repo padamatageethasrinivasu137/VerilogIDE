@@ -6,7 +6,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var appState: AppState?
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let appState else { return .terminateNow }
-        return appState.confirmClosing(appState.tabs, title: "Quit VerilogIDE?") ? .terminateNow : .terminateCancel
+        guard appState.confirmClosing(appState.tabs, title: "Quit VerilogIDE?") else { return .terminateCancel }
+        appState.terminals.closeAll()
+        return .terminateNow
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)

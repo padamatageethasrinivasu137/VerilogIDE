@@ -94,3 +94,7 @@ copying the updated source and project files.
 The application is intentionally not App Sandbox restricted because it launches
 external toolchains and a user-selected shell. Review signing and distribution
 settings before distributing outside local development.
+
+### Native terminal dependency
+
+The terminal uses [SwiftTerm v1.10.1](https://github.com/migueldeicaza/SwiftTerm/tree/5c83a9d214e7354697624c11deb4e488bdcfabad), pinned by commit in the Xcode project. Xcode resolves the package on the first build (network required once; cache reused afterwards). Its MIT license is bundled in the application. The IDE owns PTY launch, ordered I/O and close lifecycle; full-screen programs and terminal behavior still need the P03 Mac acceptance checks. Remote escape sequences are not permitted to write the host clipboard; user-initiated copy/paste remains available.

@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A0E400000000000000000001 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = A0E400000000000000000002 /* SwiftTerm */; };
+		A0E400000000000000000004 /* LICENSE-SwiftTerm.txt in Resources */ = {isa = PBXBuildFile; fileRef = A0E400000000000000000005 /* LICENSE-SwiftTerm.txt */; };
 		0428D843A350371BA473294E /* AppState+Run.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5931C3F6241AFD1008BED22 /* AppState+Run.swift */; };
 		14527E39F7B572CBF7932A95 /* TerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C710F6F079CBBD28DFC9F683 /* TerminalView.swift */; };
 		14A23D8F4D593A0C53C0C821 /* WorkspaceViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5D01D9DB2168CD9B1365619 /* WorkspaceViews.swift */; };
@@ -23,6 +25,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		A0E400000000000000000005 /* LICENSE-SwiftTerm.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LICENSE-SwiftTerm.txt"; sourceTree = "<group>"; };
 		06937216FAF928675E337979 /* Samples */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Samples; sourceTree = "<group>"; };
 		0982F65A98FA9182E1E386CD /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		3360681CD2B2820C4E68653E /* Sheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sheets.swift; sourceTree = "<group>"; };
@@ -46,6 +49,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				24683FBFE03D6D8EDD55E97D /* VerilogIDECore in Frameworks */,
+				A0E400000000000000000001 /* SwiftTerm in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -65,6 +69,7 @@
 			isa = PBXGroup;
 			children = (
 				6C36FFE920F24CEDB7CFDBFC /* Assets.xcassets */,
+				A0E400000000000000000005 /* LICENSE-SwiftTerm.txt */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -187,6 +192,7 @@
 			name = VerilogIDE;
 			packageProductDependencies = (
 				4D8A7F95A0B2A82DDDAB1FEB /* VerilogIDECore */,
+				A0E400000000000000000002 /* SwiftTerm */,
 			);
 			productName = VerilogIDE;
 			productReference = 8BCD5BC4CDFDF0918087C782 /* VerilogIDE.app */;
@@ -217,6 +223,7 @@
 			mainGroup = E50290A24C49A459B43487C5;
 			packageReferences = (
 				9234241DBD2BC5F8D12B6367 /* XCLocalSwiftPackageReference "Packages/VerilogIDECore" */,
+				A0E400000000000000000003 /* XCRemoteSwiftPackageReference "SwiftTerm" */,
 			);
 			productRefGroup = 328EC33DF3954DC9B83FA285 /* Products */;
 			projectDirPath = "";
@@ -233,6 +240,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				3B65649F3A3EB77F5888203C /* Samples in Resources */,
+				A0E400000000000000000004 /* LICENSE-SwiftTerm.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -350,7 +358,20 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		A0E400000000000000000003 /* XCRemoteSwiftPackageReference "SwiftTerm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/migueldeicaza/SwiftTerm.git";
+			requirement = {kind = revision; revision = "5c83a9d214e7354697624c11deb4e488bdcfabad"; };
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
+		A0E400000000000000000002 /* SwiftTerm */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A0E400000000000000000003 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
+			productName = SwiftTerm;
+		};
 		4D8A7F95A0B2A82DDDAB1FEB /* VerilogIDECore */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 9234241DBD2BC5F8D12B6367 /* XCLocalSwiftPackageReference "Packages/VerilogIDECore" */;

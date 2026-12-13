@@ -94,7 +94,10 @@ struct SidebarView: View {
     }
 
     private var projectList: some View {
-        List(selection: $app.selection) {
+        List(selection: Binding<URL?>(
+            get: { app.selection },
+            set: { app.requestSidebarSelection($0) }
+        )) {
             ForEach(app.rootNodes) { root in
                 projectSection(root)
             }
@@ -107,7 +110,11 @@ struct SidebarView: View {
             var isDirectory: ObjCBool = false
             let exists = FileManager.default.fileExists(atPath: newSelection.path, isDirectory: &isDirectory)
             guard exists else { return }
-            Task { @MainActor in app.selectionChanged(newSelection) }
+            Task { @MainActor in
+                // Do not open a file from a superseded selection event.
+                guard app.selection == newSelection else { return }
+                app.selectionChanged(newSelection)
+            }
         }
         // Handle both delete shortcuts in one key event so Command-Option-Delete
         // cannot be swallowed by the less-specific Command-Delete handler.

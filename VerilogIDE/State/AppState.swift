@@ -10,7 +10,11 @@ final class AppState: ObservableObject {
     // Workspace
     @Published var roots: [URL] = []
     @Published var rootNodes: [FileNode] = []
-    @Published var selection: URL?
+    @Published var selection: URL? {
+        didSet { selectionRevision &+= 1 }
+    }
+    private var selectionRevision: UInt64 = 0
+    private var sidebarSelectionRequest: UInt64 = 0
     @Published var expandedDirectories: Set<URL> = []
     @Published var tabs: [EditorTab] = []
     @Published var activeTabID: UUID?
@@ -371,6 +375,27 @@ final class AppState: ObservableObject {
                     t.text = document.text; markSaved(t, data: document.data)
                 }
             } else { t.externalConflict = false }
+        }
+    }
+
+    /// SwiftUI's outline coordinator can write its selection binding while
+    /// processing a view update. Do not publish from that callback. Only the
+    /// latest request survives, and a newer programmatic selection invalidates
+    /// pending outline writes (e.g. rename, delete or workspace close).
+    func requestSidebarSelection(_ proposed: URL?) {
+        sidebarSelectionRequest &+= 1
+        let request = sidebarSelectionRequest
+        let revision = selectionRevision
+        let next = proposed?.standardizedFileURL
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.sidebarSelectionRequest == request,
+                  self.selectionRevision == revision,
+                  self.selection != next else { return }
+            if let next {
+                guard FileManager.default.fileExists(atPath: next.path),
+                      self.roots.contains(where: { DocumentSafety.contains($0, next) }) else { return }
+            }
+            self.selection = next
         }
     }
 

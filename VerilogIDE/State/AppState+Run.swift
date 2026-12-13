@@ -56,7 +56,7 @@ extension AppState {
     func recordHistory(_ stage: String, started: Date, success: Bool, summary: String, root explicitRoot: URL? = nil) {
         guard let root = explicitRoot ?? activeProjectRoot else { return }
         BuildHistory.append(BuildRecord(stage: stage, started: started, duration: Date().timeIntervalSince(started), success: success, summary: summary), to: root)
-        history = BuildHistory.load(root)
+        history = activeSimulationProjectRoot.map { BuildHistory.simulationRecords($0) } ?? []
     }
 
     func stopProcess() {

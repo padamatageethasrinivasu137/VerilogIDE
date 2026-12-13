@@ -8,7 +8,7 @@ Baseline: 840a338, 2026-12-13. P00 implementation in progress. IDs are stable; d
 - [x] BASE-03 Restore ignore protections (secrets, keys, backups, build outputs); keep local sample history out of commits.
 - [ ] BASE-04 Correct sample mux2 path; run verification in isolated temporary copies, without modifying user samples.
 - [ ] BASE-05 Run core tests, sample verification and native Xcode Debug build; record OS, Swift/Xcode and tool versions.
-- [ ] BASE-06 Add reproducible macOS CI/build/test scripts and document actual requirements.
+- [ ] BASE-06 Add reproducible macOS CI/build/test scripts and document actual requirements. Workflow published at 60085aa; first run observed in progress; gate pending.
 - [ ] SCOPE-01 Remove FPGA-only visible toolbar, commands, menu, palette, sheets, settings, panels and shortcuts; no automatic FPGA tool discovery in v1.
 - [ ] SCOPE-02 Verify shared core functionality and preserve legacy FPGA data/code without activating FPGA workflows.
 - [ ] P00-GATE Record baseline and scope verification.

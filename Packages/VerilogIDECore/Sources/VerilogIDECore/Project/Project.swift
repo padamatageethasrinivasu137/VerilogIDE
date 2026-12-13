@@ -25,6 +25,20 @@ public enum BuildHistory {
         try? FileManager.default.createDirectory(at: root.appendingPathComponent(".fpga"), withIntermediateDirectories: true)
         try? enc.encode(all).write(to: url(root), options: .atomic)
     }
+    public static func simulationRecords(_ root: URL) -> [BuildRecord] {
+        load(root).filter { $0.stage == "Simulation" }
+    }
+    /// Preserve legacy non-simulation records and refuse to overwrite unreadable history.
+    public static func clearSimulations(_ root: URL) throws {
+        let file = url(root)
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+        let records = try decoder.decode([BuildRecord].self, from: Data(contentsOf: file))
+        let remaining = records.filter { $0.stage != "Simulation" }
+        guard remaining.count != records.count else { return }
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(remaining).write(to: file, options: .atomic)
+    }
     public static func clear(_ root: URL) {
         try? Data("[]".utf8).write(to: url(root), options: .atomic)
     }

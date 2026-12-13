@@ -138,4 +138,20 @@ final class CoreTests: XCTestCase {
         let t = TestbenchTemplate.generate(for: m)
         XCTAssertTrue(t.contains("$dumpvars(0, c_tb)")); XCTAssertTrue(t.contains("always #5 clk"))
     }
+    func testSimulationHistoryClearPreservesLegacyRecords() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let now = Date()
+        BuildHistory.append(BuildRecord(stage: "Synthesis", started: now, duration: 1, success: true, summary: "legacy"), to: root)
+        BuildHistory.append(BuildRecord(stage: "Simulation", started: now, duration: 1, success: true, summary: "rtl"), to: root)
+        XCTAssertEqual(BuildHistory.simulationRecords(root).map(\.summary), ["rtl"])
+        try BuildHistory.clearSimulations(root)
+        XCTAssertEqual(BuildHistory.load(root).map(\.summary), ["legacy"])
+        let file = root.appendingPathComponent(".fpga/history.json")
+        let invalid = Data("invalid history".utf8)
+        try invalid.write(to: file)
+        XCTAssertThrowsError(try BuildHistory.clearSimulations(root))
+        XCTAssertEqual(try Data(contentsOf: file), invalid)
+    }
 }

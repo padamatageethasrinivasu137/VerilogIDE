@@ -1561,13 +1561,13 @@ struct HistoryPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Build & simulation history").font(.callout.weight(.semibold))
+                Text("Simulation history").font(.callout.weight(.semibold))
                 Spacer()
-                Button("Clear") { app.clearHistory() }.controlSize(.small).disabled(app.history.isEmpty)
+                Button("Clear") { app.clearHistory() }.controlSize(.small).disabled(app.history.isEmpty || app.isBusy)
             }.padding(.horizontal, 10).padding(.vertical, 5)
             Divider()
             if app.history.isEmpty {
-                ContentUnavailableView("No History", systemImage: "clock.arrow.circlepath", description: Text("Build and simulation runs will be recorded here."))
+                ContentUnavailableView("No History", systemImage: "clock.arrow.circlepath", description: Text("Simulation runs will be recorded here."))
             } else {
                 List(app.history) { r in
                     HStack { Image(systemName: r.success ? "checkmark.circle.fill" : "xmark.circle.fill").foregroundStyle(r.success ? .green : .red)

@@ -227,7 +227,7 @@ final class AppState: ObservableObject {
         resources = []
         timing = nil
         drcLines = []
-        history = activeSimulationProjectRoot.map { BuildHistory.load($0) } ?? []
+        history = activeSimulationProjectRoot.map { BuildHistory.simulationRecords($0) } ?? []
     }
 
     private func persistRoots() { UserDefaults.standard.set(roots.map { $0.path }, forKey: "workspaces") }
@@ -429,9 +429,17 @@ final class AppState: ObservableObject {
     }
 
     func clearHistory() {
-        guard let root = activeProjectRoot else { history = []; return }
-        BuildHistory.clear(root)
-        history = []
+        guard !isBusy, let root = activeSimulationProjectRoot else { return }
+        alert = AppAlert(title: "Clear simulation history?", message: "Only simulation records for this project will be removed.", actions: [
+            AlertAction(title: "Clear History", role: .destructive) {
+                guard !self.isBusy else { return }
+                do {
+                    try BuildHistory.clearSimulations(root)
+                    self.history = self.activeSimulationProjectRoot.map { BuildHistory.simulationRecords($0) } ?? []
+                } catch { self.showError("Could not clear simulation history", error.localizedDescription) }
+            },
+            AlertAction(title: "Cancel", role: .cancel)
+        ])
     }
 
     // MARK: File operations

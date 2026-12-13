@@ -66,6 +66,8 @@ Scripts/test_all.sh
 
 This records tool versions, runs the Swift core tests and six sample checks in temporary copies, and builds the native Debug application. It does not launch the GUI or install the app. The sample checks do not prove the entire GUI simulation pipeline. Native editor, terminal, file operations and waveform interaction still require manual verification.
 
+GitHub Actions also runs this baseline on pushes to main and pull requests. See [macOS verification](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions). A passing CI build does not replace manual macOS UI acceptance.
+
 For individual checks:
 
 ```bash

@@ -47,6 +47,9 @@ struct VerilogIDEApp: App {
             }
             CommandMenu("File Operations") {
                 Button("Import Copies…") { app.importFiles() }
+                Button(app.showHiddenWorkspaceFiles ? "Hide Hidden Files" : "Show Hidden Files") {
+                    app.setShowHiddenWorkspaceFiles(!app.showHiddenWorkspaceFiles)
+                }
                 Button("Copy Selected Files") { app.copySidebarItems(app.sidebarTargets()) }
                     .disabled(app.sidebarSelections.isEmpty)
                 Button("Cut Selected Files") { app.copySidebarItems(app.sidebarTargets(), cut: true) }

@@ -114,3 +114,5 @@ Next: verify BASE-04/05/06 and SCOPE-01/02 on macOS; P00 remains open. Do not ch
 - [ ] FS-12 Collision-safe transfer core integrated: keep-both copies, no-replace moves, case-only rename with rollback; regression added, runtime validation pending. Clipboard/multi-selection follow-up pending.
 
 - [ ] FS-13 Native file URL clipboard, explicit in-app cut/paste, multi-selection, batch duplicate/delete and deferred focused keyboard actions implemented. Verify Finder copy both ways, shortcuts, dirty delete cancellation, stale cut identity, multi-root selection and partial failures on Mac.
+
+- [ ] FS-14 Lazy expanded-directory snapshots, deep navigation, persisted hidden-file toggle and non-traversing symbolic-link rows implemented; test deep/hidden/collapse and watcher behavior on Mac. Generated build directories remain excluded. Large single-directory enumeration remains synchronous.

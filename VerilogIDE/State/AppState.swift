@@ -30,6 +30,7 @@ final class AppState: ObservableObject {
     private var selectionRevision: UInt64 = 0
     private var sidebarSelectionRequest: UInt64 = 0
     @Published var expandedDirectories: Set<URL> = []
+    @Published private(set) var showHiddenWorkspaceFiles = UserDefaults.standard.bool(forKey: "workspace.showHiddenFiles")
     @Published var tabs: [EditorTab] = []
     @Published var activeTabID: UUID?
     @Published var recentProjects: [URL] = []
@@ -142,39 +143,55 @@ final class AppState: ObservableObject {
 
     /// Rebuilds the workspace snapshot and keeps a watcher on each visible directory.
     /// This catches filesystem changes made by the IDE, Finder, and drag-and-drop.
-    func refreshTrees(selecting preferredSelection: URL? = nil) {
-        let snapshot = roots.compactMap { root in
-            FileManager.default.fileExists(atPath: root.path) ? FileNode.load(root) : nil
+    func setShowHiddenWorkspaceFiles(_ visible: Bool) {
+        guard showHiddenWorkspaceFiles != visible else { return }
+        showHiddenWorkspaceFiles = visible
+        UserDefaults.standard.set(visible, forKey: "workspace.showHiddenFiles")
+        refreshTrees()
+    }
+
+    /// Reveal the parent chain of an item created or renamed by the IDE.
+    /// This is lexical within the selected workspace, not a symlink walk.
+    private func expandAncestors(of url: URL) {
+        let path = url.standardizedFileURL.path
+        guard let root = roots.filter({ path == $0.path || path.hasPrefix($0.path + "/") })
+            .max(by: { $0.path.count < $1.path.count }) else { return }
+        var parent = url.standardizedFileURL.deletingLastPathComponent()
+        while parent.path != root.standardizedFileURL.path,
+              parent.path.hasPrefix(root.standardizedFileURL.path + "/") {
+            expandedDirectories.insert(parent)
+            let next = parent.deletingLastPathComponent()
+            guard next.path != parent.path else { break }
+            parent = next
         }
-        // Structural equality includes descendant names. Watcher echoes
-        // with an identical snapshot must not churn the outline or selection.
+    }
+
+    func refreshTrees(selecting preferredSelection: URL? = nil) {
+        // Retain remembered expansion of descendants under collapsed folders.
+        // Remove only paths that have genuinely disappeared or left the roots.
+        let expansion = Set(expandedDirectories.filter { url in
+            var isDir: ObjCBool = false
+            return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue &&
+                (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true &&
+                roots.contains(where: { DocumentSafety.contains($0, url) })
+        })
+        if expandedDirectories != expansion { expandedDirectories = expansion }
+        if let preferredSelection { expandAncestors(of: preferredSelection) }
+
+        let snapshot = roots.compactMap { root in
+            FileManager.default.fileExists(atPath: root.path)
+                ? FileNode.loadVisible(root, expandedDirectories: expandedDirectories, showHidden: showHiddenWorkspaceFiles) : nil
+        }
         if rootNodes != snapshot {
             sidebarSelectionRequest &+= 1
             rootNodes = snapshot
         }
-        var validDirectories = Set<URL>()
-        func collectDirectories(_ node: FileNode) {
-            guard node.isDirectory else { return }
-            validDirectories.insert(node.url.standardizedFileURL)
-            for child in node.children ?? [] { collectDirectories(child) }
-        }
-        rootNodes.forEach(collectDirectories)
-        let validPaths = Set(validDirectories.map(\.path))
-        let expansion = Set(expandedDirectories.filter { validPaths.contains($0.standardizedFileURL.path) })
-        if expandedDirectories != expansion { expandedDirectories = expansion }
-
-        if let preferredSelection,
-           FileManager.default.fileExists(atPath: preferredSelection.path) {
-            let next = preferredSelection.standardizedFileURL
-            if sidebarSelections != [next] { setSidebarSelections([next]) }
+        let visiblePaths = Set(rootNodes.flatMap { $0.visibleRows(expandedDirectories: expandedDirectories).map(\.node.url.path) })
+        if let preferredSelection, visiblePaths.contains(preferredSelection.standardizedFileURL.path) {
+            setSidebarSelections([preferredSelection.standardizedFileURL])
         } else {
-            let surviving = Set(sidebarSelections.filter { url in
-                FileManager.default.fileExists(atPath: url.path) &&
-                roots.contains(where: { DocumentSafety.contains($0, url) })
-            })
-            setSidebarSelections(surviving)
+            setSidebarSelections(Set(sidebarSelections.filter { visiblePaths.contains($0.standardizedFileURL.path) }))
         }
-
         synchronizeDirectoryWatchers()
     }
 
@@ -187,6 +204,15 @@ final class AppState: ObservableObject {
             for child in node.children ?? [] { collect(child) }
         }
         for root in rootNodes { collect(root) }
+        // Collapsing a directory must not stop monitoring an open document's
+        // parent. Directory observation is best effort; activation and save
+        // still perform independent byte-baseline checks.
+        for tab in tabs {
+            let directory = tab.url.deletingLastPathComponent().standardizedFileURL
+            if roots.contains(where: { DocumentSafety.contains($0, directory) }) {
+                directories.insert(directory)
+            }
+        }
 
         let obsoleteURLs = directorySources.keys.filter { !directories.contains($0) }
         for url in obsoleteURLs {
@@ -283,6 +309,7 @@ final class AppState: ObservableObject {
             } catch { showError("Cannot open file", error.localizedDescription); return }
         }
         if let line { jump = JumpRequest(url: u, line: line) }
+        synchronizeDirectoryWatchers()
     }
 
     func activate(_ t: EditorTab) {
@@ -430,6 +457,8 @@ final class AppState: ObservableObject {
                 FileManager.default.fileExists(atPath: url.path) &&
                 self.roots.contains(where: { DocumentSafety.contains($0, url) })
             }) else { return }
+            let visible = Set(self.rootNodes.flatMap { $0.visibleRows(expandedDirectories: self.expandedDirectories).map(\.node.url.path) })
+            guard next.allSatisfy({ visible.contains($0.path) }) else { return }
             self.setSidebarSelections(next)
         }
     }
@@ -563,6 +592,7 @@ final class AppState: ObservableObject {
             } else {
                 self.expandedDirectories.insert(target)
             }
+            self.refreshTrees()
         }
     }
 
@@ -894,6 +924,7 @@ final class AppState: ObservableObject {
 
         let preferredSelection = preservingDestinationName != nil && moved.count == 1
             ? moved[0].1 : nil
+        for (_, destination) in moved { expandAncestors(of: destination) }
         refreshTrees(selecting: preferredSelection)
         refreshProject()
         if preservingDestinationName != nil && moved.count == 1 {
@@ -1009,7 +1040,10 @@ final class AppState: ObservableObject {
             do { copies.append(try WorkspaceTransfer.copy(source, into: dir)) }
             catch { errors.append("\(source.lastPathComponent): \(error.localizedDescription)") }
         }
-        if !copies.isEmpty { expandedDirectories.insert(dir.standardizedFileURL) }
+        if !copies.isEmpty {
+            expandedDirectories.insert(dir.standardizedFileURL)
+            expandAncestors(of: dir)
+        }
         refreshTrees()
         if !copies.isEmpty { statusText = "Copied \(copies.count) item(s) from disk" }
         if !errors.isEmpty { showError("Some copies failed", errors.joined(separator: "\n")) }

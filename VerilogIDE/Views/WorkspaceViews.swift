@@ -184,6 +184,9 @@ struct SidebarView: View {
                 Button("Reveal in Finder") {
                     app.reveal(root.url)
                 }
+                Button(app.showHiddenWorkspaceFiles ? "Hide Hidden Files" : "Show Hidden Files") {
+                    app.setShowHiddenWorkspaceFiles(!app.showHiddenWorkspaceFiles)
+                }
 
                 Divider()
 

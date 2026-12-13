@@ -14,22 +14,50 @@ public struct WorkspaceFileNode: Identifiable, Equatable, Sendable {
         "build", "DerivedData", "node_modules", ".build", ".git"
     ]
 
+    /// Legacy bounded complete snapshot for non-explorer callers.
     public static func load(_ url: URL, depth: Int = 0) -> WorkspaceFileNode {
-        let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+        loadTree(url, depth: depth, expanded: nil, showHidden: false, root: true)
+    }
+
+    /// The explorer reads the root and expanded directories only. A nil
+    /// children array on a directory means it has not been enumerated.
+    public static func loadVisible(_ url: URL, expandedDirectories: Set<URL>, showHidden: Bool) -> WorkspaceFileNode {
+        let paths = Set(expandedDirectories.map { $0.standardizedFileURL.path })
+        return loadTree(url, depth: 0, expanded: paths, showHidden: showHidden, root: true)
+    }
+
+    private static func loadTree(_ url: URL, depth: Int, expanded: Set<String>?, showHidden: Bool, root: Bool) -> WorkspaceFileNode {
+        let fm = FileManager.default
+        let properties: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+        let values = try? url.resourceValues(forKeys: properties)
+        // An explicitly opened root may be a link. Never descend through
+        // symbolic links encountered as children, even when they target
+        // another directory inside the workspace.
+        if !root && values?.isSymbolicLink == true {
+            return WorkspaceFileNode(url: url, isDirectory: false, children: nil)
+        }
+        var rootIsDirectory: ObjCBool = false
+        let isDir = root
+            ? fm.fileExists(atPath: url.path, isDirectory: &rootIsDirectory) && rootIsDirectory.boolValue
+            : values?.isDirectory == true
         guard isDir else { return WorkspaceFileNode(url: url, isDirectory: false, children: nil) }
-        guard depth < 8 else { return WorkspaceFileNode(url: url, isDirectory: true, children: []) }
-        let items = (try? FileManager.default.contentsOfDirectory(
-            at: url,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        )) ?? []
+        if let expanded {
+            guard depth < 256, root || expanded.contains(url.standardizedFileURL.path) else {
+                return WorkspaceFileNode(url: url, isDirectory: true, children: nil)
+            }
+        } else if depth >= 8 {
+            return WorkspaceFileNode(url: url, isDirectory: true, children: [])
+        }
+        let options: FileManager.DirectoryEnumerationOptions = showHidden ? [] : [.skipsHiddenFiles]
+        let items = (try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: Array(properties), options: options)) ?? []
         let nodes = items.compactMap { item -> WorkspaceFileNode? in
-            let itemIsDirectory = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-            if itemIsDirectory && ignoredDirectoryNames.contains(item.lastPathComponent) { return nil }
-            return load(item, depth: depth + 1)
+            let itemValues = try? item.resourceValues(forKeys: properties)
+            if itemValues?.isDirectory == true && ignoredDirectoryNames.contains(item.lastPathComponent) { return nil }
+            return loadTree(item, depth: depth + 1, expanded: expanded, showHidden: showHidden, root: false)
         }.sorted {
             if $0.isDirectory != $1.isDirectory { return $0.isDirectory }
-            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            let order = $0.name.localizedStandardCompare($1.name)
+            return order == .orderedSame ? $0.name < $1.name : order == .orderedAscending
         }
         return WorkspaceFileNode(url: url, isDirectory: true, children: nodes)
     }

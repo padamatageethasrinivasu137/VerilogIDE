@@ -385,4 +385,34 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try WorkspaceTransfer.identity(link))
         XCTAssertThrowsError(try WorkspaceTransfer.copy(link, into: dst))
     }
+    func testLazyWorkspaceTreeHiddenAndDeepDirectories() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        var parent = root
+        var expanded = Set<URL>()
+        for index in 1...12 {
+            parent = parent.appendingPathComponent("level\(index)", isDirectory: true)
+            try fm.createDirectory(at: parent, withIntermediateDirectories: false)
+            expanded.insert(parent)
+        }
+        try Data("module deep; endmodule".utf8).write(to: parent.appendingPathComponent("deep.v"))
+        try Data("hidden".utf8).write(to: root.appendingPathComponent(".notes"))
+        try fm.createDirectory(at: root.appendingPathComponent("build"), withIntermediateDirectories: false)
+        let link = root.appendingPathComponent("cycle")
+        try fm.createSymbolicLink(at: link, withDestinationURL: root)
+        let collapsed = WorkspaceFileNode.loadVisible(root, expandedDirectories: [], showHidden: false)
+        let first = try XCTUnwrap(collapsed.children?.first { $0.name == "level1" })
+        XCTAssertTrue(first.isDirectory)
+        XCTAssertNil(first.children)
+        XCTAssertFalse(collapsed.children?.contains { $0.name == ".notes" } ?? true)
+        let full = WorkspaceFileNode.loadVisible(root, expandedDirectories: expanded, showHidden: true)
+        XCTAssertTrue(full.visibleRows(expandedDirectories: expanded).contains { $0.node.name == "deep.v" && $0.depth == 12 })
+        XCTAssertTrue(full.children?.contains { $0.name == ".notes" } ?? false)
+        XCTAssertFalse(full.children?.contains { $0.name == "build" } ?? true)
+        let symbolicLink = try XCTUnwrap(full.children?.first { $0.name == "cycle" })
+        XCTAssertFalse(symbolicLink.isDirectory)
+        XCTAssertNil(symbolicLink.children)
+    }
 }

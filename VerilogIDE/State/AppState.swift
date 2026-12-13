@@ -1,6 +1,8 @@
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+import Darwin
+import Dispatch
 import VerilogIDECore
 
 @MainActor
@@ -8,8 +10,8 @@ final class AppState: ObservableObject {
     // Workspace
     @Published var roots: [URL] = []
     @Published var rootNodes: [FileNode] = []
-    @Published var treeRevision = UUID()
     @Published var selection: URL?
+    @Published var expandedDirectories: Set<URL> = []
     @Published var tabs: [EditorTab] = []
     @Published var activeTabID: UUID?
     @Published var recentProjects: [URL] = []
@@ -50,6 +52,8 @@ final class AppState: ObservableObject {
     var fpgaHandle: ProcessHandle?
     var cancelRequested = false
     private var observers: [NSObjectProtocol] = []
+    private var directorySources: [URL: any DispatchSourceProtocol] = [:]
+    private var pendingTreeRefresh: DispatchWorkItem?
 
     init() {
         UserDefaults.standard.register(defaults: ["autoSaveBeforeRun": true, "autoLaunchGTKWave": true, "simTimeout": 60.0,
@@ -74,9 +78,51 @@ final class AppState: ObservableObject {
         if let ref, let r = roots.first(where: { ref == $0.standardizedFileURL.path || ref.hasPrefix($0.standardizedFileURL.path + "/") }) { return r }
         return roots.first ?? activeTab?.url.deletingLastPathComponent()
     }
+    /// Resolve the HDL project containing the active source. A workspace may contain
+    /// several independent examples (for example Samples/*); simulation must index
+    /// only the nearest actual project, not every Verilog file in the workspace.
+    var activeSimulationProjectRoot: URL? {
+        if let file = activeTab?.url ?? selection { return simulationProjectRoot(for: file) }
+        return activeProjectRoot
+    }
+
+    func simulationProjectRoot(for fileURL: URL) -> URL {
+        let file = fileURL.standardizedFileURL
+        var isDirectory: ObjCBool = false
+        let isExistingDirectory = FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory) && isDirectory.boolValue
+        let searchStart = isExistingDirectory ? file : file.deletingLastPathComponent()
+        let workspace = activeProjectRoot?.standardizedFileURL
+        let filePath = file.path
+        let workspaceContainsFile = workspace.map { filePath == $0.path || filePath.hasPrefix($0.path + "/") } ?? false
+        let boundary = workspaceContainsFile ? workspace! : searchStart
+
+        let sourceFolders = ["src", "rtl", "hdl", "design", "sources"]
+        let testFolders = ["testbench", "testbenches", "tb", "tests"]
+        func hasDirectory(_ name: String, in directory: URL) -> Bool {
+            var isDirectory: ObjCBool = false
+            return FileManager.default.fileExists(
+                atPath: directory.appendingPathComponent(name, isDirectory: true).path,
+                isDirectory: &isDirectory
+            ) && isDirectory.boolValue
+        }
+
+        var candidate = searchStart
+        while true {
+            let hasSources = sourceFolders.contains { hasDirectory($0, in: candidate) }
+            let hasTests = testFolders.contains { hasDirectory($0, in: candidate) }
+            if hasSources && hasTests { return candidate.standardizedFileURL }
+            if candidate == boundary { break }
+            let next = candidate.deletingLastPathComponent()
+            if next == candidate || !(candidate.path == boundary.path || candidate.path.hasPrefix(boundary.path + "/")) { break }
+            candidate = next
+        }
+
+        return workspaceContainsFile ? boundary.standardizedFileURL : searchStart.standardizedFileURL
+    }
     var windowTitle: String { activeProjectRoot?.lastPathComponent ?? "Verilog IDE" }
     var dirtyCount: Int { tabs.filter { $0.isDirty }.count }
     var errorCount: Int { diagnostics.filter { $0.severity == .error }.count }
+    var fileOperationTarget: URL? { selection ?? activeTab?.url }
 
     // MARK: Settings
     func applyTheme() {
@@ -105,9 +151,73 @@ final class AppState: ObservableObject {
     // MARK: Workspace
     func showError(_ title: String, _ message: String) { alert = AppAlert(title: title, message: message) }
 
-    func refreshTrees() {
-        rootNodes = roots.map { FileNode.load($0) }
-        treeRevision = UUID()
+    /// Rebuilds the workspace snapshot and keeps a watcher on each visible directory.
+    /// This catches filesystem changes made by the IDE, Finder, and drag-and-drop.
+    func refreshTrees(selecting preferredSelection: URL? = nil) {
+        rootNodes = roots.compactMap { root in
+            FileManager.default.fileExists(atPath: root.path) ? FileNode.load(root) : nil
+        }
+        var validDirectories = Set<URL>()
+        func collectDirectories(_ node: FileNode) {
+            guard node.isDirectory else { return }
+            validDirectories.insert(node.url.standardizedFileURL)
+            for child in node.children ?? [] { collectDirectories(child) }
+        }
+        rootNodes.forEach(collectDirectories)
+        expandedDirectories.formIntersection(validDirectories)
+
+        if let preferredSelection,
+           FileManager.default.fileExists(atPath: preferredSelection.path) {
+            selection = preferredSelection.standardizedFileURL
+        } else if let selection,
+                  !FileManager.default.fileExists(atPath: selection.path) {
+            self.selection = nil
+        }
+
+        synchronizeDirectoryWatchers()
+    }
+
+    private func synchronizeDirectoryWatchers() {
+        var directories = Set<URL>()
+        func collect(_ node: FileNode) {
+            guard node.isDirectory else { return }
+            let url = node.url.standardizedFileURL
+            directories.insert(url)
+            for child in node.children ?? [] { collect(child) }
+        }
+        for root in rootNodes { collect(root) }
+
+        let obsoleteURLs = directorySources.keys.filter { !directories.contains($0) }
+        for url in obsoleteURLs {
+            directorySources.removeValue(forKey: url)?.cancel()
+        }
+
+        for url in directories where directorySources[url] == nil {
+            let descriptor = open(url.path, O_EVTONLY)
+            guard descriptor >= 0 else { continue }
+            let source = DispatchSource.makeFileSystemObjectSource(
+                fileDescriptor: descriptor,
+                eventMask: [.write, .delete, .rename, .attrib, .extend, .link],
+                queue: .main
+            )
+            source.setEventHandler { [weak self] in
+                MainActor.assumeIsolated { self?.scheduleTreeRefresh() }
+            }
+            source.setCancelHandler { Darwin.close(descriptor) }
+            directorySources[url] = source
+            source.resume()
+        }
+    }
+
+    private func scheduleTreeRefresh() {
+        pendingTreeRefresh?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.checkDiskChanges()
+            self.refreshTrees()
+        }
+        pendingTreeRefresh = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
     }
 
     func refreshProject() {
@@ -129,9 +239,21 @@ final class AppState: ObservableObject {
     }
 
     func closeProject(_ root: URL) {
-        for t in tabs where t.url.standardizedFileURL.path.hasPrefix(root.standardizedFileURL.path + "/") { close(t, force: true) }
-        roots.removeAll { $0 == root }
-        persistRoots(); refreshTrees(); refreshProject()
+        let rootPath = root.standardizedFileURL.path
+        let tabsToClose = tabs.filter { $0.url.standardizedFileURL.path.hasPrefix(rootPath + "/") }
+        for tab in tabsToClose { close(tab, force: true) }
+        if let selectedPath = selection?.standardizedFileURL.path,
+           selectedPath == rootPath || selectedPath.hasPrefix(rootPath + "/") {
+            selection = nil
+        }
+        roots.removeAll { $0.standardizedFileURL == root.standardizedFileURL }
+        expandedDirectories = Set(expandedDirectories.filter { url in
+            let path = url.standardizedFileURL.path
+            return path != rootPath && !path.hasPrefix(rootPath + "/")
+        })
+        persistRoots()
+        refreshTrees()
+        refreshProject()
     }
 
     func openFolderPanel() {
@@ -203,18 +325,7 @@ final class AppState: ObservableObject {
 
     func selectionChanged(_ url: URL) {
         var isDir: ObjCBool = false
-
-        guard FileManager.default.fileExists(
-            atPath: url.path,
-            isDirectory: &isDir
-        ), !isDir.boolValue else {
-            return
-        }
-
-        openFile(url)
-
-        // Open Terminal in the directory containing the selected file.
-        showTerminal(at: url.deletingLastPathComponent())
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue { openFile(url) }
     }
 
     func navigate(to d: Diagnostic) {
@@ -226,94 +337,85 @@ final class AppState: ObservableObject {
         diagnosticHighlight = JumpRequest(url: url, line: d.line)
     }
 
-    /// Removes generated simulation artifacts without touching source or project files.
+    /// Cleans generated simulation outputs only. FPGA outputs and user files outside
+    /// the configured waveform directory are not included in this operation.
     func cleanProjectArtifacts() {
-        guard let root = activeProjectRoot?.standardizedFileURL else {
-            statusText = "Clean failed: no active project folder"
+        guard let root = activeSimulationProjectRoot?.standardizedFileURL else {
+            statusText = "No project is open"
             return
         }
 
         let fm = FileManager.default
-        let buildSim = root.appendingPathComponent("build/sim", isDirectory: true)
-        let waveformFolderName = UserDefaults.standard.str("waveformDir", "simulation")
-        let waveformFolder = root.appendingPathComponent(waveformFolderName, isDirectory: true).standardizedFileURL
-        let protectedNames: Set<String> = [".git", "Backups", "DerivedData", ".build", "node_modules"]
+        let options = simulationOptions()
+        let outputDirectory = options.waveformDir.hasPrefix("/")
+            ? URL(fileURLWithPath: options.waveformDir).standardizedFileURL
+            : root.appendingPathComponent(options.waveformDir).standardizedFileURL
+        let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path
+        let outputPath = outputDirectory.resolvingSymlinksInPath().standardizedFileURL.path
+        guard outputPath.hasPrefix(rootPath + "/") else {
+            showError("Clean unavailable", "The configured waveform directory must be a subfolder of the HDL project. No files were removed.")
+            return
+        }
+
         var removed = 0
-        var failures: [String] = []
+        let simulationBuild = root.appendingPathComponent("build/sim", isDirectory: true)
+        let buildPath = simulationBuild.resolvingSymlinksInPath().standardizedFileURL.path
+        guard buildPath == rootPath || buildPath.hasPrefix(rootPath + "/") else {
+            showError("Clean unavailable", "The simulation build directory resolves outside the project. No files were removed.")
+            return
+        }
 
-        func removeItem(_ url: URL) {
-            guard fm.fileExists(atPath: url.path) else { return }
+        if fm.fileExists(atPath: simulationBuild.path) {
             do {
-                try fm.removeItem(at: url)
+                try fm.removeItem(at: simulationBuild)
                 removed += 1
-                print("[Clean] Removed: \(url.path)")
             } catch {
-                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
-                print("[Clean] Failed: \(url.path): \(error)")
+                showError("Clean failed", "Could not remove generated simulation build files: \(error.localizedDescription)")
+                return
             }
         }
 
-        print("[Clean] Project root: \(root.path)")
-
-        // Icarus Verilog places compiled simulation output in build/sim/<run-id>/.
-        // Remove this generated directory as a unit, including all .vvp files and run folders.
-        removeItem(buildSim)
-
-        // Remove waveform outputs from the configured waveform directory only.
-        // Keep any unrelated files and all source/testbench files intact.
-        if fm.fileExists(atPath: waveformFolder.path),
+        if fm.fileExists(atPath: outputDirectory.path),
            let enumerator = fm.enumerator(
-                at: waveformFolder,
+                at: outputDirectory,
                 includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsPackageDescendants]
+                options: [.skipsHiddenFiles]
            ) {
-            var generated: [URL] = []
-            while let url = enumerator.nextObject() as? URL {
-                let values = try? url.resourceValues(forKeys: [.isDirectoryKey])
-                if values?.isDirectory == true {
-                    continue
+            do {
+                for case let file as URL in enumerator {
+                    let values = try? file.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                    if values?.isSymbolicLink == true {
+                        enumerator.skipDescendants()
+                        continue
+                    }
+                    if values?.isDirectory == true { continue }
+                    let ext = file.pathExtension.lowercased()
+                    if ext == "vcd" || ext == "gtkw" {
+                        try fm.removeItem(at: file)
+                        removed += 1
+                    }
                 }
-                let ext = url.pathExtension.lowercased()
-                let name = url.lastPathComponent.lowercased()
-                if ["vcd", "gtkw", "vvp"].contains(ext) || name.hasSuffix("_sim") {
-                    generated.append(url)
-                }
+            } catch {
+                showError("Clean failed", "Could not remove generated waveform files: \(error.localizedDescription)")
+                refreshTrees()
+                return
             }
-            generated.forEach(removeItem)
-        } else {
-            print("[Clean] Waveform directory not found: \(waveformFolder.path)")
         }
 
-        // Remove project-wide Finder metadata and root-level Icarus default output.
-        if let enumerator = fm.enumerator(
-            at: root,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: []
-        ) {
-            var metadata: [URL] = []
-            while let url = enumerator.nextObject() as? URL {
-                let name = url.lastPathComponent
-                let values = try? url.resourceValues(forKeys: [.isDirectoryKey])
-                if values?.isDirectory == true, protectedNames.contains(name) {
-                    enumerator.skipDescendants()
-                    continue
-                }
-                if name == ".DS_Store" {
-                    metadata.append(url)
-                }
+        if let lastVCDURL = lastVCD?.url.standardizedFileURL {
+            let lastPath = lastVCDURL.path
+            let inWaveformDirectory = lastPath == outputPath || lastPath.hasPrefix(outputPath + "/")
+            let inSimulationBuild = lastPath == buildPath || lastPath.hasPrefix(buildPath + "/")
+            if inWaveformDirectory || inSimulationBuild {
+                lastVCD = nil
+                selectedSignals.removeAll()
+                signalOrder.removeAll()
             }
-            metadata.forEach(removeItem)
         }
-
-        removeItem(root.appendingPathComponent("a.out"))
-
+        clearLog(.sim)
+        diagnostics.removeAll { $0.source == "iverilog" }
+        statusText = "Cleaned \(removed) generated simulation item(s)"
         refreshTrees()
-        if failures.isEmpty {
-            statusText = "Cleaned \(removed) generated item(s) in \(root.lastPathComponent)"
-        } else {
-            statusText = "Cleaned \(removed); \(failures.count) item(s) could not be removed"
-            showError("Clean incomplete", failures.joined(separator: "\n"))
-        }
     }
 
     func moveSignal(from source: IndexSet, to destination: Int, in ordered: [VCDVariable]) {
@@ -337,6 +439,11 @@ final class AppState: ObservableObject {
         return isDir.boolValue ? url : url.deletingLastPathComponent()
     }
 
+    private func isSafeItemName(_ name: String) -> Bool {
+        guard !name.isEmpty, name != ".", name != ".." else { return false }
+        return !name.contains("/") && !name.contains("\\") && !name.contains(":")
+    }
+
     enum NewFileKind { case verilog, systemVerilog, testbench }
     func promptNewFile(_ kind: NewFileKind, in dir: URL? = nil) {
         guard let d = dir ?? targetDirectory(for: selection) else { showError("No folder", "Open a folder first."); return }
@@ -344,6 +451,7 @@ final class AppState: ObservableObject {
         switch kind { case .verilog: initial = "module_name.v"; case .systemVerilog: initial = "module_name.sv"; case .testbench: initial = "module_name_tb.v" }
         sheet = .prompt(PromptRequest(title: "New \(kind == .testbench ? "Testbench" : kind == .systemVerilog ? "SystemVerilog File" : "Verilog File")",
                                       message: "Created in \(d.lastPathComponent)", initial: initial, confirmTitle: "Create") { name in
+            guard self.isSafeItemName(name) else { self.showError("Invalid file name", "Use a single file name without path separators."); return }
             let url = d.appendingPathComponent(name)
             guard !FileManager.default.fileExists(atPath: url.path) else { self.showError("Already exists", "\(name) already exists."); return }
             let base = ProjectTemplates.identifier((name as NSString).deletingPathExtension)
@@ -354,7 +462,11 @@ final class AppState: ObservableObject {
                 body = "`timescale 1ns/1ps\n\nmodule \(base);\n    initial begin\n        $dumpfile(\"waveform.vcd\");\n        $dumpvars(0, \(base));\n        // stimulus here\n        #100 $finish;\n    end\nendmodule\n"
             default: body = ProjectTemplates.moduleSkeleton(base, systemVerilog: sv)
             }
-            do { try body.write(to: url, atomically: true, encoding: .utf8); self.refreshTrees(); self.openFile(url) }
+            do {
+                try body.write(to: url, atomically: true, encoding: .utf8)
+                self.refreshTrees(selecting: url)
+                self.openFile(url)
+            }
             catch { self.showError("Could not create file", error.localizedDescription) }
         })
     }
@@ -362,35 +474,141 @@ final class AppState: ObservableObject {
     func promptNewFolder(in dir: URL? = nil) {
         guard let d = dir ?? targetDirectory(for: selection) else { return }
         sheet = .prompt(PromptRequest(title: "New Folder", message: "Created in \(d.lastPathComponent)", initial: "folder", confirmTitle: "Create") { name in
-            do { try FileManager.default.createDirectory(at: d.appendingPathComponent(name), withIntermediateDirectories: false); self.refreshTrees() }
+            guard self.isSafeItemName(name) else { self.showError("Invalid folder name", "Use a single folder name without path separators."); return }
+            let folder = d.appendingPathComponent(name).standardizedFileURL
+            guard !FileManager.default.fileExists(atPath: folder.path) else { self.showError("Already exists", "\(name) already exists."); return }
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+                self.refreshTrees(selecting: folder)
+                self.statusText = "Created folder \(folder.lastPathComponent)"
+            }
             catch { self.showError("Could not create folder", error.localizedDescription) }
         })
     }
 
     func promptRename(_ url: URL) {
-        sheet = .prompt(PromptRequest(title: "Rename", initial: url.lastPathComponent, confirmTitle: "Rename") { name in
-            let dest = url.deletingLastPathComponent().appendingPathComponent(name)
-            self.relocate(url, to: dest)
+        let source = url.standardizedFileURL
+        sheet = .prompt(PromptRequest(title: "Rename", initial: source.lastPathComponent, confirmTitle: "Rename") { rawName in
+            let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard self.isSafeItemName(name) else {
+                self.showError("Invalid name", "Use a single file or folder name without path separators.")
+                return
+            }
+            guard name != source.lastPathComponent else { return }
+            let destination = source.deletingLastPathComponent().appendingPathComponent(name).standardizedFileURL
+            self.relocate(source, to: destination)
         })
     }
 
-    func relocate(_ src: URL, to dest: URL) {
-        do {
-            try FileManager.default.moveItem(at: src, to: dest)
-            for t in tabs {
-                let p = t.url.standardizedFileURL.path, s = src.standardizedFileURL.path
-                if p == s { t.url = dest.standardizedFileURL }
-                else if p.hasPrefix(s + "/") { t.url = URL(fileURLWithPath: dest.standardizedFileURL.path + p.dropFirst(s.count)) }
-            }
-            refreshTrees()
-        } catch { showError("Could not move \(src.lastPathComponent)", error.localizedDescription) }
+    private func remapPath(_ url: URL, from source: URL, to destination: URL) -> URL {
+        let path = url.standardizedFileURL.path
+        let sourcePath = source.standardizedFileURL.path
+        let destinationPath = destination.standardizedFileURL.path
+        if path == sourcePath { return destination.standardizedFileURL }
+        if path.hasPrefix(sourcePath + "/") {
+            return URL(fileURLWithPath: destinationPath + path.dropFirst(sourcePath.count)).standardizedFileURL
+        }
+        return url.standardizedFileURL
     }
 
-    func move(_ urls: [URL], into dir: URL) {
-        for u in urls where u.deletingLastPathComponent().standardizedFileURL != dir.standardizedFileURL && u.standardizedFileURL != dir.standardizedFileURL {
-            if dir.standardizedFileURL.path.hasPrefix(u.standardizedFileURL.path + "/") { continue }   // not into itself
-            relocate(u, to: dir.appendingPathComponent(u.lastPathComponent))
+    private func applyPathRemap(from source: URL, to destination: URL) {
+        for tab in tabs {
+            tab.url = remapPath(tab.url, from: source, to: destination)
+            tab.diskDate = (try? FileManager.default.attributesOfItem(atPath: tab.url.path))?[.modificationDate] as? Date
+            tab.missingOnDisk = false
         }
+        if let selection { self.selection = remapPath(selection, from: source, to: destination) }
+        expandedDirectories = Set(expandedDirectories.map { remapPath($0, from: source, to: destination) })
+        diagnostics = diagnostics.map { diagnostic in
+            guard !diagnostic.file.isEmpty else { return diagnostic }
+            var updated = diagnostic
+            updated.file = remapPath(URL(fileURLWithPath: diagnostic.file), from: source, to: destination).path
+            return updated
+        }
+        searchResults = searchResults.map { hit in
+            SearchHit(url: remapPath(hit.url, from: source, to: destination), line: hit.line, text: hit.text)
+        }
+        if let jump { self.jump = JumpRequest(url: remapPath(jump.url, from: source, to: destination), line: jump.line) }
+        if let diagnosticHighlight {
+            self.diagnosticHighlight = JumpRequest(
+                url: remapPath(diagnosticHighlight.url, from: source, to: destination),
+                line: diagnosticHighlight.line
+            )
+        }
+    }
+
+    func relocate(_ src: URL, to dest: URL) {
+        move([src], into: dest.deletingLastPathComponent(), preservingDestinationName: dest.lastPathComponent)
+    }
+
+    /// Performs a multi-item move as one workspace update instead of rebuilding
+    /// the entire tree after every individual item.
+    func move(_ urls: [URL], into dir: URL) {
+        move(urls, into: dir, preservingDestinationName: nil)
+    }
+
+    private func move(_ urls: [URL], into dir: URL, preservingDestinationName: String?) {
+        let fm = FileManager.default
+        let destinationDirectory = dir.standardizedFileURL
+        var destinationIsDirectory: ObjCBool = false
+        guard fm.fileExists(atPath: destinationDirectory.path, isDirectory: &destinationIsDirectory),
+              destinationIsDirectory.boolValue else {
+            showError("Move failed", "The destination folder no longer exists.")
+            refreshTrees()
+            return
+        }
+
+        var moved: [(URL, URL)] = []
+        var failures: [String] = []
+        let candidates = urls.map(\.standardizedFileURL)
+        let filtered = candidates.filter { candidate in
+            !candidates.contains { other in
+                other != candidate && candidate.path.hasPrefix(other.path + "/")
+            }
+        }
+
+        for source in filtered {
+            let sourcePath = source.path
+            let destinationPath = destinationDirectory.path
+            guard fm.fileExists(atPath: sourcePath) else {
+                failures.append("\(source.lastPathComponent): source no longer exists")
+                continue
+            }
+            guard sourcePath != destinationPath else { continue }
+            if destinationPath.hasPrefix(sourcePath + "/") {
+                failures.append("\(source.lastPathComponent): cannot move a folder into itself")
+                continue
+            }
+
+            let destinationName = preservingDestinationName ?? source.lastPathComponent
+            let destination = destinationDirectory.appendingPathComponent(destinationName).standardizedFileURL
+            guard destination != source else { continue }
+            guard !fm.fileExists(atPath: destination.path) else {
+                failures.append("\(source.lastPathComponent): an item named \(destination.lastPathComponent) already exists")
+                continue
+            }
+
+            do {
+                try fm.moveItem(at: source, to: destination)
+                moved.append((source, destination))
+                applyPathRemap(from: source, to: destination)
+            } catch {
+                failures.append("\(source.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+
+        guard !moved.isEmpty else {
+            if !failures.isEmpty { showError("Move failed", failures.joined(separator: "\n")) }
+            return
+        }
+
+        if preservingDestinationName != nil, moved.count == 1 {
+            selection = moved[0].1
+        }
+        refreshTrees(selecting: selection)
+        refreshProject()
+        statusText = moved.count == 1 ? "Moved \(moved[0].1.lastPathComponent)" : "Moved \(moved.count) items"
+        if !failures.isEmpty { showError("Some items could not be moved", failures.joined(separator: "\n")) }
     }
 
     func duplicate(_ url: URL) {
@@ -398,18 +616,99 @@ final class AppState: ObservableObject {
         var n = 1; var dest: URL
         repeat { dest = url.deletingLastPathComponent().appendingPathComponent("\(base) copy\(n > 1 ? " \(n)" : "")" + (ext.isEmpty ? "" : ".\(ext)")); n += 1 }
         while FileManager.default.fileExists(atPath: dest.path)
-        do { try FileManager.default.copyItem(at: url, to: dest); refreshTrees() } catch { showError("Duplicate failed", error.localizedDescription) }
+        do {
+            try FileManager.default.copyItem(at: url, to: dest)
+            refreshTrees(selecting: dest)
+            statusText = "Duplicated \(dest.lastPathComponent)"
+        } catch { showError("Duplicate failed", error.localizedDescription) }
     }
 
-    func confirmDelete(_ url: URL) {
-        alert = AppAlert(title: "Move “\(url.lastPathComponent)” to the Trash?", message: "You can restore it from the Trash.", actions: [
-            AlertAction(title: "Move to Trash", role: .destructive) {
-                do {
-                    try FileManager.default.trashItem(at: url, resultingItemURL: nil)
-                    for t in self.tabs where t.url.standardizedFileURL.path.hasPrefix(url.standardizedFileURL.path) { self.close(t, force: true) }
-                    self.refreshTrees()
-                } catch { self.showError("Delete failed", error.localizedDescription) }
-            }, AlertAction(title: "Cancel", role: .cancel)])
+    func confirmDelete(_ url: URL, permanently: Bool = false) {
+        let target = url.standardizedFileURL
+        let title = target.lastPathComponent
+        let affectedTabs = tabs.filter { tab in
+            let path = tab.url.standardizedFileURL.path
+            let targetPath = target.path
+            return path == targetPath || path.hasPrefix(targetPath + "/")
+        }
+        let dirtyCount = affectedTabs.filter(\.isDirty).count
+
+        let alertTitle = permanently
+            ? "Permanently delete “\(title)”?"
+            : "Move “\(title)” to the Trash?"
+        let alertMessage: String
+
+        if permanently {
+            alertMessage = dirtyCount > 0
+                ? "This cannot be undone. \(dirtyCount) open tab(s) contain unsaved changes that will be discarded."
+                : "This action cannot be undone."
+        } else {
+            alertMessage = dirtyCount > 0
+                ? "The item can be restored from the Trash. \(dirtyCount) open tab(s) contain unsaved changes that will be discarded."
+                : "You can restore it from the Trash."
+        }
+
+        alert = AppAlert(
+            title: alertTitle,
+            message: alertMessage,
+            actions: [
+                AlertAction(
+                    title: permanently ? "Delete Permanently" : "Move to Trash",
+                    role: .destructive
+                ) {
+                    self.performDelete(target, permanently: permanently)
+                },
+                AlertAction(title: "Cancel", role: .cancel)
+            ]
+        )
+    }
+
+    private func performDelete(_ target: URL, permanently: Bool) {
+        let fm = FileManager.default
+        let targetPath = target.standardizedFileURL.path
+
+        guard fm.fileExists(atPath: targetPath) else {
+            showError("Delete failed", "The selected item no longer exists.")
+            refreshTrees()
+            return
+        }
+
+        do {
+            if permanently {
+                try fm.removeItem(at: target)
+            } else {
+                var resultingURL: NSURL?
+                try fm.trashItem(at: target, resultingItemURL: &resultingURL)
+            }
+
+            let tabsToClose = tabs.filter { tab in
+                let tabPath = tab.url.standardizedFileURL.path
+                return tabPath == targetPath || tabPath.hasPrefix(targetPath + "/")
+            }
+            for tab in tabsToClose { close(tab, force: true) }
+
+            if let selectedPath = selection?.standardizedFileURL.path,
+               selectedPath == targetPath || selectedPath.hasPrefix(targetPath + "/") {
+                selection = nil
+            }
+
+            if let highlightedPath = diagnosticHighlight?.url.standardizedFileURL.path,
+               highlightedPath == targetPath || highlightedPath.hasPrefix(targetPath + "/") {
+                diagnosticHighlight = nil
+            }
+
+            refreshTrees()
+            refreshProject()
+            statusText = permanently
+                ? "Permanently deleted \(target.lastPathComponent)"
+                : "Moved \(target.lastPathComponent) to Trash"
+        } catch {
+            showError(
+                permanently ? "Permanent deletion failed" : "Move to Trash failed",
+                error.localizedDescription
+            )
+            refreshTrees()
+        }
     }
 
     func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
@@ -461,16 +760,7 @@ final class AppState: ObservableObject {
     }
 
     func showTerminal(new: Bool = false, at dir: URL? = nil) {
-        bottomTab = .terminal
-        showBottomPanel = true
-        guard new || terminals.groups.isEmpty else { return }
-
-        let requested = (dir ?? activeProjectRoot ?? URL(fileURLWithPath: NSHomeDirectory())).standardizedFileURL
-        var isDirectory: ObjCBool = false
-        let exists = FileManager.default.fileExists(atPath: requested.path, isDirectory: &isDirectory)
-        let workingDirectory = exists && !isDirectory.boolValue
-            ? requested.deletingLastPathComponent()
-            : requested
-        terminals.newTerminal(cwd: workingDirectory)
+        bottomTab = .terminal; showBottomPanel = true
+        if new || terminals.groups.isEmpty { terminals.newTerminal(cwd: dir ?? activeProjectRoot ?? URL(fileURLWithPath: NSHomeDirectory())) }
     }
 }

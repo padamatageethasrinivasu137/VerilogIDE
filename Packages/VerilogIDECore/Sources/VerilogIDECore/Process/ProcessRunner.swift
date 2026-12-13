@@ -95,9 +95,19 @@ public enum ProcessRunner {
                                                      timedOut: to, cancelled: h.wasCancelled && !to))
             }
             h.attach(process)
-            do { try process.run() } catch {
+            do {
+                try process.run()
+                // The child owns duplicated write descriptors. Close the parent's copies
+                // so EOF is observable and the termination handler cannot wait forever.
+                try? outPipe.fileHandleForWriting.close()
+                try? errPipe.fileHandleForWriting.close()
+                // A stop can race process launch. Re-apply it after the child is running.
+                if h.wasCancelled { h.terminate() }
+            } catch {
                 outPipe.fileHandleForReading.readabilityHandler = nil
                 errPipe.fileHandleForReading.readabilityHandler = nil
+                try? outPipe.fileHandleForWriting.close()
+                try? errPipe.fileHandleForWriting.close()
                 cont.resume(returning: ProcessResult(exitCode: -1, stdout: "",
                                                      stderr: "Failed to launch \(executable): \(error.localizedDescription)",
                                                      duration: 0, timedOut: false, cancelled: false))

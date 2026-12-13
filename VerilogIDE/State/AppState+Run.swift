@@ -53,8 +53,8 @@ extension AppState {
         }
     }
 
-    func recordHistory(_ stage: String, started: Date, success: Bool, summary: String) {
-        guard let root = activeProjectRoot else { return }
+    func recordHistory(_ stage: String, started: Date, success: Bool, summary: String, root explicitRoot: URL? = nil) {
+        guard let root = explicitRoot ?? activeProjectRoot else { return }
         BuildHistory.append(BuildRecord(stage: stage, started: started, duration: Date().timeIntervalSince(started), success: success, summary: summary), to: root)
         history = BuildHistory.load(root)
     }
@@ -77,21 +77,188 @@ extension AppState {
         return o
     }
 
-    func runSimulation(choice: String? = nil, dumpPolicy: DumpPolicy = .ask) {
+    func runSimulation(
+        choice: String? = nil,
+        dumpPolicy: DumpPolicy = .ask,
+        designSource: DesignSourceCandidate? = nil,
+        testbenchFile: URL? = nil
+    ) {
         guard !isBusy else { return }
-        guard let root = activeProjectRoot else { showError("No project open", "Open a folder or create a project first."); return }
-        isBusy = true; busyLabel = "Simulating"; cancelRequested = false; statusText = "Preparing simulation…"
+        guard let activeFile = activeTab?.url.standardizedFileURL else {
+            showError("No active Verilog file", "Open a design source or testbench file, then run again.")
+            return
+        }
+        let root = simulationProjectRoot(for: activeFile)
+        guard ["v", "sv"].contains(activeFile.pathExtension.lowercased()) else {
+            showError("Active file is not a Verilog source", "Select a .v or .sv file before running simulation.")
+            return
+        }
+
+        isBusy = true
+        busyLabel = "Simulating"
+        cancelRequested = false
+        statusText = "Preparing simulation…"
+
         Task {
             defer { isBusy = false }
-            if UserDefaults.standard.flag("autoSaveBeforeRun", true) { saveAll() }
-            else if dirtyCount > 0 { log(.sim, LogLine("Unsaved editor changes are NOT part of this simulation.", .info)) }
+
+            if UserDefaults.standard.flag("autoSaveBeforeRun", true) {
+                saveAll()
+            } else if dirtyCount > 0 {
+                log(.sim, LogLine("Unsaved editor changes are NOT part of this simulation.", .info))
+            }
+
             let index = await Task.detached { SourceIndex.build(root: root) }.value
+            guard let parsed = index.files[activeFile] else {
+                statusText = "Ready"
+                showError("Active source could not be indexed", "The active file could not be read as part of this project.")
+                return
+            }
+
+            let allTestbenches = TestbenchDetector.candidates(in: index)
+            let activeTestbenches = allTestbenches.filter {
+                $0.module.file.standardizedFileURL == activeFile
+            }
+
+            var selectedTB: VerilogModule
+            var selectedDUT: VerilogModule?
+
+            if !activeTestbenches.isEmpty {
+                // The active file is a testbench: resolve its instantiated design modules.
+                if let choice {
+                    guard let candidate = activeTestbenches.first(where: {
+                        $0.module.name == choice &&
+                        (testbenchFile == nil || $0.module.file.standardizedFileURL == testbenchFile!.standardizedFileURL)
+                    }) else {
+                        statusText = "Ready"
+                        showError("Testbench not found in active file", "The selected testbench is not declared in \(activeFile.lastPathComponent).")
+                        return
+                    }
+                    selectedTB = candidate.module
+                } else if activeTestbenches.count == 1 {
+                    selectedTB = activeTestbenches[0].module
+                } else {
+                    statusText = "Ready"
+                    sheet = .testbenchChooser(activeTestbenches)
+                    return
+                }
+
+                let definitions = selectedTB.instantiated.flatMap { name in
+                    (index.modules[name] ?? []).map { (name, $0) }
+                }.filter { _, module in
+                    !allTestbenches.contains(where: {
+                        $0.module.name == module.name &&
+                        $0.module.file.standardizedFileURL == module.file.standardizedFileURL
+                    })
+                }
+
+                guard !definitions.isEmpty else {
+                    statusText = "Ready"
+                    showError(
+                        "Design source not found",
+                        "The testbench '\(selectedTB.name)' instantiates no project design module with a matching source definition."
+                    )
+                    return
+                }
+
+                if let designSource {
+                    guard designSource.testbench.name == selectedTB.name,
+                          designSource.testbench.file.standardizedFileURL == selectedTB.file.standardizedFileURL,
+                          let match = definitions.first(where: {
+                              $0.0 == designSource.module.name &&
+                              $0.1.file.standardizedFileURL == designSource.module.file.standardizedFileURL
+                          }) else {
+                        statusText = "Ready"
+                        showError("Invalid design selection", "The selected source does not belong to the active testbench's instantiated modules.")
+                        return
+                    }
+                    selectedDUT = match.1
+                } else if definitions.count == 1 {
+                    selectedDUT = definitions[0].1
+                } else {
+                    let choices = definitions.map {
+                        DesignSourceCandidate(testbench: selectedTB, module: $0.1)
+                    }
+                    statusText = "Ready"
+                    sheet = .designSourceChooser(choices)
+                    return
+                }
+            } else {
+                // The active file is a design source: find testbenches that instantiate it.
+                let candidateIDs = Set(allTestbenches.map {
+                    "\($0.module.file.standardizedFileURL.path)#\($0.module.name)"
+                })
+                let activeDesignModules = parsed.modules.filter {
+                    !candidateIDs.contains("\($0.file.standardizedFileURL.path)#\($0.name)")
+                }
+                let designNames = Set(activeDesignModules.map(\.name))
+
+                guard !designNames.isEmpty else {
+                    statusText = "Ready"
+                    showError("No design module in active file", "The active file contains no design module suitable for testbench matching.")
+                    return
+                }
+
+                let matching = allTestbenches.filter {
+                    !designNames.isDisjoint(with: $0.module.instantiated)
+                }
+
+                let chosenCandidate: TestbenchCandidate
+                if let choice {
+                    guard let found = matching.first(where: {
+                        $0.module.name == choice &&
+                        (testbenchFile == nil || $0.module.file.standardizedFileURL == testbenchFile!.standardizedFileURL)
+                    }) else {
+                        statusText = "Ready"
+                        showError("Testbench does not match active design", "The selected testbench does not instantiate a module declared in \(activeFile.lastPathComponent).")
+                        return
+                    }
+                    chosenCandidate = found
+                } else if matching.count == 1 {
+                    chosenCandidate = matching[0]
+                } else if matching.count > 1 {
+                    statusText = "Ready"
+                    sheet = .testbenchChooser(matching)
+                    return
+                } else {
+                    statusText = "Ready"
+                    showError(
+                        "No matching testbench found",
+                        "No detected testbench instantiates a module declared in \(activeFile.lastPathComponent). Create a testbench for the active design or open the correct file."
+                    )
+                    return
+                }
+                selectedTB = chosenCandidate.module
+                // The active design file is the authoritative definition for this run.
+                selectedDUT = activeDesignModules.first(where: {
+                    selectedTB.instantiated.contains($0.name)
+                })
+            }
+
+            guard let dut = selectedDUT else {
+                statusText = "Ready"
+                showError("Could not resolve design module", "The testbench's design module could not be resolved to a source file.")
+                return
+            }
+
+            var simulationIndex = index
+            let exactSelections = [selectedTB, dut]
+            for key in Array(simulationIndex.files.keys) {
+                guard var file = simulationIndex.files[key] else { continue }
+                file.modules.removeAll { module in
+                    guard let selected = exactSelections.first(where: { $0.name == module.name }) else { return false }
+                    return selected.file.standardizedFileURL != module.file.standardizedFileURL
+                }
+                simulationIndex.files[key] = file
+            }
+            simulationIndex.finalize()
+
             var opts = simulationOptions()
-            let def = UserDefaults.standard.str("defaultTestbench")
-            opts.testbenchModule = choice ?? (!def.isEmpty && index.module(named: def) != nil ? def : nil)
+            opts.testbenchModule = selectedTB.name
             opts.dumpPolicy = dumpPolicy
+
             do {
-                let plan = try simulation.plan(index: index, projectRoot: root, options: opts)
+                let plan = try simulation.plan(index: simulationIndex, projectRoot: root, options: opts)
                 await executeSimulation(plan)
             } catch let e as SimulationError {
                 statusText = "Ready"
@@ -101,7 +268,9 @@ extension AppState {
                 case .waveformDumpMissing(let n): sheet = .dumpMissing(n)
                 default: showError("Cannot run simulation", e.localizedDescription)
                 }
-            } catch { showError("Cannot run simulation", error.localizedDescription) }
+            } catch {
+                showError("Cannot run simulation", error.localizedDescription)
+            }
         }
     }
 
@@ -115,7 +284,8 @@ extension AppState {
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.log(.sim, line) } }
         }
         diagnostics += outcome.diagnostics
-        recordHistory("Simulation", started: started, success: outcome.success, summary: "\(plan.testbench.name): \(outcome.summary)")
+        recordHistory("Simulation", started: started, success: outcome.success,
+                      summary: "\(plan.testbench.name): \(outcome.summary)", root: plan.projectRoot)
         if !outcome.success {
             statusText = outcome.summary
             if outcome.diagnostics.contains(where: { $0.severity == .error }) { bottomTab = .problems }
@@ -141,7 +311,7 @@ extension AppState {
             if url == nil {
                 let panel = NSOpenPanel()
                 panel.allowedContentTypes = [.init(filenameExtension: "vcd")!]
-                panel.directoryURL = activeProjectRoot?.appendingPathComponent("simulation")
+                panel.directoryURL = activeSimulationProjectRoot?.appendingPathComponent("simulation")
 
                 guard panel.runModal() == .OK else {
                     return

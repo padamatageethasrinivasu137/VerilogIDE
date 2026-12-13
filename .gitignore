@@ -1,54 +1,20 @@
-# Xcode
 .DS_Store
-DerivedData/
-*.xcuserstate
-xcuserdata/
-*.xccheckout
+**/.DS_Store
 build/
-.build/
-.swiftpm/
-
-# Secrets and credentials
-.env
-.env.*
-!.env.example
-*.pem
-*.key
-*.p12
-*.mobileprovision
-
-# Simulation outputs
-*.vcd
-*.vvp
-*.lxt
-*.lxt2
-*.fst
-*.ghw
-*.gtkw
-
-# macOS
-.AppleDouble
-.LSOverride
-
-# Temporary files
-*.tmp
-*.log
-
-# Local source backups
-/Backups/
-
-# Xcode and macOS generated files
-.DS_Store
 DerivedData/
-build/
-xcuserdata/
-*.xcuserstate
-
-# Swift Package Manager generated files
 **/.build/
-**/.swiftpm/
+**/Backups/
+*.xcuserstate
+**/xcuserdata/
+**/simulation/*.vcd
+**/simulation/*.gtkw
+**/simulation/*.gtkwaverc
 
-# Additional generated files
-*.dSYM/
-*.ipa
-*.app/
+# Generated compiler and simulation artifacts
+*.vvp
+*.o
+*.dia
+*.swiftdeps
+*.swiftmodule
+*.swiftdoc
+*.swiftsourceinfo

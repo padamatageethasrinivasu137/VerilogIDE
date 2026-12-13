@@ -15,6 +15,7 @@ struct SheetRouter: View {
         case .noTestbench: NoTestbenchSheet()
         case .programConfirm: ProgramConfirmSheet()
         case .testbenchChooser(let c): TestbenchChooserSheet(candidates: c)
+        case .designSourceChooser(let c): DesignSourceChooserSheet(candidates: c)
         case .dumpMissing(let n): DumpMissingSheet(testbench: n)
         case .prompt(let p): PromptSheet(request: p)
         }
@@ -104,10 +105,43 @@ struct TestbenchChooserSheet: View {
             List(candidates) { c in
                 VStack(alignment: .leading) {
                     HStack { Text(c.module.name).font(.headline); Spacer(); Text("score \(c.score)").font(.caption).foregroundStyle(.secondary) }
-                    Text(relativePath(c.module.file, to: app.activeProjectRoot ?? c.module.file.deletingLastPathComponent()) + " — " + c.reasons.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
-                }.contentShape(Rectangle()).onTapGesture { app.sheet = nil; app.runSimulation(choice: c.module.name) }
+                    Text(relativePath(c.module.file, to: app.activeSimulationProjectRoot ?? c.module.file.deletingLastPathComponent()) + " — " + c.reasons.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                }.contentShape(Rectangle()).onTapGesture { app.sheet = nil; app.runSimulation(choice: c.module.name, testbenchFile: c.module.file) }
             }.frame(height: 220)
             HStack { Spacer(); Button("Cancel") { app.sheet = nil } }
+        }
+    }
+}
+
+
+struct DesignSourceChooserSheet: View {
+    @EnvironmentObject var app: AppState
+    let candidates: [DesignSourceCandidate]
+
+    var body: some View {
+        SheetFrame(
+            title: "Choose the Design Source",
+            subtitle: "This testbench instantiates multiple project modules or source definitions. Select the design module to simulate."
+        ) {
+            List(candidates) { candidate in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(candidate.module.name).font(.headline)
+                    Text(relativePath(candidate.module.file, to: app.activeSimulationProjectRoot ?? candidate.module.file.deletingLastPathComponent()))
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Testbench: \(candidate.testbench.name)")
+                        .font(.caption2).foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    app.sheet = nil
+                    app.runSimulation(choice: candidate.testbench.name, designSource: candidate)
+                }
+            }
+            .frame(height: 240)
+            HStack {
+                Spacer()
+                Button("Cancel") { app.sheet = nil }.keyboardShortcut(.cancelAction)
+            }
         }
     }
 }

@@ -1,32 +1,91 @@
 #!/bin/bash
-# Exercises the same iverilog/vvp command lines the app generates, against the bundled sample projects.
-# Usage: Scripts/verify_samples.sh      (requires iverilog + vvp on PATH)
+# Verify the bundled simulation samples using the same Icarus flow as the IDE.
+# Usage: Scripts/verify_samples.sh (requires iverilog + vvp on PATH)
 set -u
-cd "$(dirname "$0")/../Samples"
-B=$(mktemp -d); pass=0; fail=0
-ok()  { echo "  PASS  $1"; pass=$((pass+1)); }
-bad() { echo "  FAIL  $1"; fail=$((fail+1)); }
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SAMPLES="$ROOT/Samples"
+B="$(mktemp -d "${TMPDIR:-/tmp}/verilogide-samples.XXXXXX")"
+pass=0
+fail=0
+# Preserve any sample waveform files that existed before verification.
+for name in waveform.vcd and_gate.vcd; do
+  if [ -f "$SAMPLES/mux2_demo/simulation/$name" ]; then
+    cp -p "$SAMPLES/mux2_demo/simulation/$name" "$B/$name.original"
+  fi
+done
+cleanup() {
+  rm -f "$SAMPLES/mux2_demo/simulation/waveform.vcd" "$SAMPLES/mux2_demo/simulation/and_gate.vcd"
+  for name in waveform.vcd and_gate.vcd; do
+    if [ -f "$B/$name.original" ]; then
+      cp -p "$B/$name.original" "$SAMPLES/mux2_demo/simulation/$name"
+    fi
+  done
+  rm -rf "$B"
+}
+trap cleanup EXIT
+ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }
+bad() { echo "  FAIL  $1"; fail=$((fail + 1)); }
 
-echo "1. mux2_demo: compile + run + VCD"
-( cd mux2_demo && rm -f simulation/waveform.vcd &&
-  iverilog -g2012 -s mux2_tb -o "$B/a.vvp" src/mux2.v testbench/mux2_tb.v &&
-  (cd simulation && vvp -n "$B/a.vvp" >/dev/null) && [ -s simulation/waveform.vcd ] && grep -q '\$enddefinitions' simulation/waveform.vcd ) && ok "VCD generated and valid" || bad "mux2_demo"
+if ! command -v iverilog >/dev/null 2>&1 || ! command -v vvp >/dev/null 2>&1; then
+  echo "ERROR: Icarus Verilog (iverilog + vvp) is required. Install with: brew install icarus-verilog" >&2
+  exit 2
+fi
 
-echo "2. no_testbench: nothing in the project is a testbench (the app refuses to run)"
-grep -lE 'initial|\$finish' no_testbench/src/*.v >/dev/null 2>&1 && bad "unexpected testbench" || ok "no testbench constructs present"
+printf '1. mux2_demo: compile + run + VCD\n'
+if (
+  cd "$SAMPLES/mux2_demo" &&
+  rm -f simulation/waveform.vcd &&
+  iverilog -g2012 -s mux2_tb -o "$B/mux2.vvp" src/mux/mux_2.v testbench/mux2_tb.v &&
+  (cd simulation && vvp -n "$B/mux2.vvp" >/dev/null) &&
+  [ -s simulation/waveform.vcd ] &&
+  grep -q '\$enddefinitions' simulation/waveform.vcd
+); then ok "mux2 VCD generated and valid"; else bad "mux2_demo"; fi
 
-echo "3. invalid_verilog: compile must fail with file:line diagnostics"
-( cd invalid_verilog && iverilog -g2012 -s mux2_tb -o "$B/b.vvp" src/mux2.v testbench/mux2_tb.v 2>"$B/err.txt" ); rc=$?
-[ $rc -ne 0 ] && grep -qE '^src/mux2.v:[0-9]+:' "$B/err.txt" && ok "exit $rc, first diagnostic: $(head -1 "$B/err.txt")" || bad "invalid_verilog"
+printf '2. and_gate: compile + run + VCD\n'
+if (
+  cd "$SAMPLES/mux2_demo" &&
+  rm -f simulation/and_gate.vcd &&
+  iverilog -g2012 -s and_gate_tb -o "$B/and_gate.vvp" src/mux/andgate.v testbench/and_gate_tb.v &&
+  (cd simulation && vvp -n "$B/and_gate.vvp" >/dev/null) &&
+  [ -s simulation/and_gate.vcd ] &&
+  grep -q '\$enddefinitions' simulation/and_gate.vcd
+); then ok "and_gate VCD generated and valid"; else bad "and_gate"; fi
 
-echo "4. multiple_testbenches: two candidate testbench modules exist (the app shows a chooser)"
-n=$(grep -hE '^\s*module\s+\w+_tb' multiple_testbenches/testbench/*.v | wc -l); [ "$n" -eq 2 ] && ok "$n testbenches" || bad "count=$n"
+printf '3. no_testbench: project has no testbench module\n'
+if grep -hE '^[[:space:]]*module[[:space:]]+[A-Za-z_][A-Za-z0-9_$]*_tb([[:space:]]|;|\()' "$SAMPLES/no_testbench"/src/*.v >/dev/null 2>&1; then
+  bad "unexpected testbench module"
+else
+  ok "no testbench module present"
+fi
 
-echo "5. missing_dumpvars: generated wrapper makes the VCD without touching the testbench"
-( cd missing_dumpvars && cat > "$B/wrap.v" <<W
-module __ide_wave_dump; initial begin \$dumpfile("$B/w.vcd"); \$dumpvars(0, mux2_tb); end endmodule
-W
-  iverilog -g2012 -s mux2_tb -s __ide_wave_dump -o "$B/c.vvp" "$B/wrap.v" src/mux2.v testbench/mux2_tb.v &&
-  (cd "$B" && vvp -n "$B/c.vvp" >/dev/null) && [ -s "$B/w.vcd" ] && ! grep -q dumpvars testbench/mux2_tb.v ) && ok "wrapper VCD ok, testbench unchanged" || bad "missing_dumpvars"
+printf '4. invalid_verilog: compilation must fail with a source location\n'
+if (cd "$SAMPLES/invalid_verilog" && iverilog -g2012 -s mux2_tb -o "$B/invalid.vvp" src/mux2.v testbench/mux2_tb.v 2>"$B/invalid.err"); then
+  bad "invalid Verilog unexpectedly compiled"
+else
+  rc=$?
+  if grep -qE '^src/mux2\.v:[0-9]+:' "$B/invalid.err"; then
+    ok "compiler rejected input with source line (exit $rc)"
+  else
+    bad "compiler failed without expected src/mux2.v line diagnostic"
+  fi
+fi
 
-echo; echo "passed=$pass failed=$fail"; rm -rf "$B"; [ $fail -eq 0 ]
+printf '5. multiple_testbenches: both candidates exist\n'
+n=$(grep -hE '^[[:space:]]*module[[:space:]]+[A-Za-z_][A-Za-z0-9_$]*_tb([[:space:]]|;|\()' "$SAMPLES/multiple_testbenches"/testbench/*.v | wc -l | tr -d ' ')
+if [ "$n" = "2" ]; then ok "found two testbench modules"; else bad "expected 2 testbenches, found $n"; fi
+
+printf '6. missing_dumpvars: wrapper emits VCD without editing the testbench\n'
+if (
+  cd "$SAMPLES/missing_dumpvars" &&
+  cat > "$B/wrapper.v" <<WRAPPER
+module __ide_wave_dump; initial begin \$dumpfile("$B/wrapper.vcd"); \$dumpvars(0, mux2_tb); end endmodule
+WRAPPER
+  iverilog -g2012 -s mux2_tb -s __ide_wave_dump -o "$B/wrapper.vvp" "$B/wrapper.v" src/mux2.v testbench/mux2_tb.v &&
+  (cd "$B" && vvp -n "$B/wrapper.vvp" >/dev/null) &&
+  [ -s "$B/wrapper.vcd" ] &&
+  ! grep -q '\$dumpvars' testbench/mux2_tb.v
+); then ok "generated wrapper works; original testbench unchanged"; else bad "missing_dumpvars"; fi
+
+echo
+echo "passed=$pass failed=$fail"
+[ "$fail" -eq 0 ]

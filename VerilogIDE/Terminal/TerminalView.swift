@@ -268,6 +268,18 @@ final class TerminalManager: ObservableObject {
         if let last = group.sessions.last { focus(last.id, in: id) }
     }
 
+    func activateRelativeGroup(_ offset: Int) {
+        guard !groups.isEmpty else { return }
+        let current = groups.firstIndex(where: { $0.id == activeGroup }) ?? 0
+        let next = (current + offset % groups.count + groups.count) % groups.count
+        activateGroup(groups[next].id)
+    }
+
+    func activateGroup(at index: Int) {
+        guard groups.indices.contains(index) else { return }
+        activateGroup(groups[index].id)
+    }
+
     func close(_ id: UUID) {
         groups.first { $0.id == id }?.sessions.forEach { $0.terminate() }
         groups.removeAll { $0.id == id }
@@ -444,10 +456,13 @@ final class TerminalTextView: NSTextView {
             }
         }
 
-        // Option+Left/Right are the conventional readline word-navigation keys.
+        // Option navigation and word deletion follow the readline/zsh bindings
+        // used by macOS Terminal when Option is configured as Meta.
         if flags.contains(.option) {
             if event.keyCode == 123 { onInput?(Data([0x1B, 0x62])); return } // Esc-b
             if event.keyCode == 124 { onInput?(Data([0x1B, 0x66])); return } // Esc-f
+            if event.keyCode == 51 { onInput?(Data([0x1B, 0x7F])); return } // Esc-DEL: backward-kill-word
+            if event.keyCode == 117 { onInput?(Data([0x1B, 0x64])); return } // Esc-d: kill-word
             if let chars = event.characters, !chars.isEmpty {
                 onInput?(Data(([UInt8(0x1B)] + Array(chars.utf8))))
                 return
@@ -625,15 +640,6 @@ struct TerminalPanel: View {
             } else {
                 Color.clear
             }
-        }
-        .onAppear {
-            if manager.groups.isEmpty, let root = app.activeProjectRoot {
-                app.showTerminal(new: true, at: root)
-            }
-        }
-        .onChange(of: app.activeProjectRoot) { _, newRoot in
-            guard manager.groups.isEmpty, let root = newRoot else { return }
-            app.showTerminal(new: true, at: root)
         }
     }
 }

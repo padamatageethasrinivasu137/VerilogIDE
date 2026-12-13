@@ -215,6 +215,17 @@ public final class WaveformManager: @unchecked Sendable {
             arguments.append(saveFile.path)
         }
 
+        // GTKWave reads the RC file after loading the dump/save file.
+        // This enables an initial full-range zoom in the waveform pane.
+        let rcBase = (saveFile ?? vcd).deletingPathExtension()
+        let rcFile = rcBase.appendingPathExtension("gtkwaverc")
+        do {
+            try "do_initial_zoom_fit 1\n".write(to: rcFile, atomically: true, encoding: .utf8)
+        } catch {
+            throw WaveformError.launchFailed("Could not write GTKWave zoom configuration: \(error.localizedDescription)")
+        }
+        arguments.insert(contentsOf: ["-rcfile", rcFile.path], at: 0)
+
         if exe.hasSuffix(".app") {
             process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
             process.arguments = ["-a", exe, "--args"] + arguments

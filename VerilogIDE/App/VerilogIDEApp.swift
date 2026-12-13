@@ -35,6 +35,33 @@ struct VerilogIDEApp: App {
                     ForEach(app.recentProjects, id: \.self) { u in Button(u.lastPathComponent) { app.addRoot(u) } }
                 }
             }
+            CommandMenu("File Operations") {
+                Button("Rename…") {
+                    if let url = app.fileOperationTarget { app.promptRename(url) }
+                }
+                .disabled(app.fileOperationTarget == nil)
+
+                Button("Duplicate") {
+                    if let url = app.fileOperationTarget { app.duplicate(url) }
+                }
+                .disabled(app.fileOperationTarget == nil)
+
+                Divider()
+
+                Button("Move to Trash") {
+                    if let url = app.fileOperationTarget {
+                        app.confirmDelete(url, permanently: false)
+                    }
+                }
+                .disabled(app.fileOperationTarget == nil)
+
+                Button("Delete Permanently…") {
+                    if let url = app.fileOperationTarget {
+                        app.confirmDelete(url, permanently: true)
+                    }
+                }
+                .disabled(app.fileOperationTarget == nil)
+            }
             CommandGroup(replacing: .saveItem) {
                 Button("Save") { app.saveActive() }.keyboardShortcut("s")
                 Button("Save All") { app.saveAll() }.keyboardShortcut("s", modifiers: [.command, .shift])
@@ -54,8 +81,13 @@ struct VerilogIDEApp: App {
                 Button("Generate Bitstream") { app.runFPGA(.bitstream) }.keyboardShortcut("3", modifiers: [.command, .option])
                 Button("Program FPGA…") { app.runFPGA(.program) }.keyboardShortcut("4", modifiers: [.command, .option])
                 Divider()
+                Button("Clean Simulation Files") { app.cleanProjectArtifacts() }
+                    .disabled(app.activeSimulationProjectRoot == nil || app.isBusy)
+                Divider()
                 Button("Clean Build") { app.cleanBuild() }
+                    .disabled(app.fpgaConfig == nil || app.isBusy)
                 Button("Rebuild Project") { app.rebuild() }
+                    .disabled(app.fpgaConfig == nil || app.isBusy)
                 Divider()
                 Button("Pin Planner…") { app.sheet = .pinPlanner }.keyboardShortcut("k", modifiers: [.command, .shift])
                 Button("FPGA Project Settings…") { app.sheet = .fpgaSettings }
@@ -70,6 +102,18 @@ struct VerilogIDEApp: App {
                     app.showTerminal()
                     app.terminals.split(cwd: app.activeProjectRoot ?? URL(fileURLWithPath: NSHomeDirectory()))
                 }.keyboardShortcut("d").disabled(!app.terminals.hasFocusedSession)
+
+                Button("Close Split Pane") {
+                    app.terminals.closeFocusedSession()
+                }.keyboardShortcut("d", modifiers: [.command, .shift]).disabled(!app.terminals.hasFocusedSession)
+
+                Button("Previous Terminal Tab") {
+                    app.terminals.activateRelativeGroup(-1)
+                }.keyboardShortcut("[", modifiers: [.command, .shift]).disabled(app.terminals.groups.count < 2)
+
+                Button("Next Terminal Tab") {
+                    app.terminals.activateRelativeGroup(1)
+                }.keyboardShortcut("]", modifiers: [.command, .shift]).disabled(app.terminals.groups.count < 2)
 
                 Button("Clear Terminal") {
                     if let groupID = app.terminals.focusedGroupID { app.terminals.clear(in: groupID) }

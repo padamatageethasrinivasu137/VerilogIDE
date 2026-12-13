@@ -39,16 +39,16 @@ Do not move that directory independently of the Xcode project.
 ## Editor rendering investigation
 
 Open `VerilogIDE/Editor/EditorRenderingLab.swift` in Xcode and show Canvas.
-Compare **AppKit TextKit — Minimal Probe** with **Production CodeEditor**:
+Compare **AppKit TextKit — Minimal Probe** with **Production EditorPane Text View**.
+The production preview embeds the same `PlainTextEditor` representable used by
+`EditorPane`, so it exercises the actual editor host rather than an unused
+alternative implementation.
 
-- If the minimal probe displays text but Production CodeEditor is blank, the
-  problem is in the production wrapper/coordinator/ruler/state lifecycle.
+- If the minimal probe displays text but the production preview is blank, inspect
+  the `PlainTextEditor` coordinator and TextKit lifecycle.
 - If both are blank, investigate AppKit/TextKit host setup and appearance.
-- If both display, but the app's editor is blank, inspect `EditorPane` sizing,
-  selected tab identity, and app state updates.
-
-This diagnostic is intentionally separate from the production editor so it
-doesn't conceal the root cause with another speculative rewrite.
+- If both display, but the app editor is blank, inspect `EditorPane` sizing,
+  selected tab identity, and application state updates.
 
 ## Build
 
@@ -62,6 +62,22 @@ Scripts/build_app.sh
 swift test --package-path Packages/VerilogIDECore
 Scripts/verify_samples.sh
 ```
+
+The sample verification script requires both `iverilog` and `vvp` (on macOS,
+install with `brew install icarus-verilog`). See `INTEGRATION_NOTES.md` for the
+keyboard reference, integration details, terminal-emulator limitation, and
+verification status.
+
+## Apply an update to an existing checkout
+
+From the extracted update directory:
+
+```bash
+Scripts/install_update.sh "$HOME/desktop/projects/VerilogIDE_Native_Xcode"
+```
+
+The installer creates a timestamped backup next to the target project before
+copying the updated source and project files.
 
 The application is intentionally not App Sandbox restricted because it launches
 external toolchains and a user-selected shell. Review signing and distribution

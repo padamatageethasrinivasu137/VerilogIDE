@@ -87,6 +87,52 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(HardwareManager.parseDetect("Jtag frequency : requested 6.00MHz").isEmpty)
     }
 
+    func testSimulationPlanConstrainsGeneratedFilesToProject() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("vide-sim-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("src"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("testbench"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("simulation"), withIntermediateDirectories: true)
+        let source = "module mux2(input wire a, output wire y); assign y = a; endmodule"
+        let testbench = "module mux2_tb; reg a; wire y; mux2 dut(.a(a), .y(y)); initial begin $dumpfile(\"waveform.vcd\"); $dumpvars(0, mux2_tb); #10 $finish; end endmodule"
+        try source.write(to: root.appendingPathComponent("src/mux2.v"), atomically: true, encoding: .utf8)
+        try testbench.write(to: root.appendingPathComponent("testbench/mux2_tb.v"), atomically: true, encoding: .utf8)
+
+        let locator = ToolLocator()
+        locator.setOverride("/usr/bin/true", for: .iverilog)
+        locator.setOverride("/usr/bin/true", for: .vvp)
+        let index = SourceIndex.build(root: root)
+        var options = SimulationOptions()
+        options.testbenchModule = "mux2_tb"
+        let plan = try SimulationManager(locator: locator).plan(index: index, projectRoot: root, options: options)
+
+        XCTAssertEqual(plan.sourceFiles.count, 2)
+        XCTAssertEqual(plan.simulationDir.standardizedFileURL, root.appendingPathComponent("simulation").standardizedFileURL)
+        XCTAssertEqual(plan.expectedVCD?.standardizedFileURL, root.appendingPathComponent("simulation/waveform.vcd").standardizedFileURL)
+        XCTAssertTrue(plan.buildDir.path.hasPrefix(root.path + "/build/sim/"))
+    }
+
+    func testSimulationPlanRejectsWaveformOutsideCleanDirectory() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("vide-sim-unsafe-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("src"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("testbench"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("simulation"), withIntermediateDirectories: true)
+        try "module mux2(input wire a, output wire y); assign y = a; endmodule"
+            .write(to: root.appendingPathComponent("src/mux2.v"), atomically: true, encoding: .utf8)
+        let testbench = "module mux2_tb; reg a; wire y; mux2 dut(.a(a), .y(y)); initial begin $dumpfile(\"../unsafe.vcd\"); $dumpvars(0, mux2_tb); #10 $finish; end endmodule"
+        try testbench.write(to: root.appendingPathComponent("testbench/mux2_tb.v"), atomically: true, encoding: .utf8)
+
+        let locator = ToolLocator()
+        locator.setOverride("/usr/bin/true", for: .iverilog)
+        locator.setOverride("/usr/bin/true", for: .vvp)
+        var options = SimulationOptions()
+        options.testbenchModule = "mux2_tb"
+        XCTAssertThrowsError(try SimulationManager(locator: locator).plan(
+            index: SourceIndex.build(root: root), projectRoot: root, options: options
+        ))
+    }
+
     func testTestbenchTemplate() {
         let m = VerilogParser.parse(text: "module c(input clk, input rst_n, input [3:0] d, output reg [3:0] q); endmodule", url: base).modules[0]
         let t = TestbenchTemplate.generate(for: m)

@@ -5,8 +5,5 @@ module mux2(
     input logic sel,
     output logic y
 );
-
-
     assign y = sel ? a[1] : a[0];
-
 endmodule

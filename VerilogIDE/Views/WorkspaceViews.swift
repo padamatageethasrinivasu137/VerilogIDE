@@ -8,6 +8,7 @@ struct MainToolbar: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
             Button { app.promptNewFile(.verilog) } label: { Label("New File", systemImage: "doc.badge.plus") }.help("New File (⌘N)")
+            Button { app.promptNewFolder() } label: { Label("New Folder", systemImage: "folder.badge.plus") }.help("Create a folder in the selected directory")
             Button { app.openFolderPanel() } label: { Label("Open Folder", systemImage: "folder") }.help("Open Folder (⇧⌘O)")
             Button { app.saveActive() } label: { Label("Save", systemImage: "square.and.arrow.down") }.help("Save (⌘S)")
             Button { app.saveAll() } label: { Label("Save All", systemImage: "square.and.arrow.down.on.square") }.help("Save All (⇧⌘S)")
@@ -18,7 +19,8 @@ struct MainToolbar: ToolbarContent {
             Button { app.stopProcess() } label: { Label("Stop", systemImage: "stop.fill") }.disabled(!app.isBusy).help("Stop (⌘.)")
             Button { app.openWaveform() } label: { Label("Waveform", systemImage: "waveform") }.help("Open Waveform (⇧⌘W)")
             Button { app.cleanProjectArtifacts() } label: { Label("Clean", systemImage: "sparkles") }
-                .help("Remove generated simulation artifacts and .DS_Store files")
+                .disabled(app.activeSimulationProjectRoot == nil || app.isBusy)
+                .help("Remove generated simulation build and waveform files; does not clean FPGA outputs")
         }
         ToolbarItemGroup(placement: .primaryAction) {
             Menu {
@@ -55,44 +57,167 @@ struct StatusBar: View {
 // MARK: Sidebar
 struct SidebarView: View {
     @EnvironmentObject var app: AppState
+    @FocusState private var sidebarFocused: Bool
+
     var body: some View {
         Group {
             if app.rootNodes.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "folder.badge.plus").font(.system(size: 30)).foregroundStyle(.secondary)
-                    Text("No folder open").font(.headline)
-                    Button("Open Folder…") { app.openFolderPanel() }
-                    Button("New Project…") { app.sheet = .newSimProject }.buttonStyle(.link)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                emptySidebar
             } else {
-                List(selection: $app.selection) {
-                    ForEach(app.rootNodes) { root in
-                        Section {
-                            OutlineGroup(root.children ?? [], children: \.children) { node in FileRow(node: node) }
-                                .id(app.treeRevision)
-                        } header: {
-                            HStack { Image(systemName: "shippingbox.fill").foregroundStyle(.tint); Text(root.name).fontWeight(.semibold)
-                                Spacer()
-                                Menu { Button("New Verilog File…") { app.promptNewFile(.verilog, in: root.url) }
-                                       Button("New Folder…") { app.promptNewFolder(in: root.url) }
-                                       Button("Reveal in Finder") { app.reveal(root.url) }
-                                       Divider(); Button("Close Project") { app.closeProject(root.url) } } label: { Image(systemName: "ellipsis") }
-                                    .menuStyle(.borderlessButton).fixedSize()
-                            }
-                        }
-                    }
-                }
-                .listStyle(.sidebar)
-                .onChange(of: app.selection) { _, new in
-                    guard let new else { return }
+                projectList
+            }
+        }
+    }
 
-                    // Defer AppState mutations until SwiftUI finishes
-                    // processing the List selection update.
-                    DispatchQueue.main.async {
-                        app.selectionChanged(new)
-                    }
+    private var emptySidebar: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "folder.badge.plus")
+                .font(.system(size: 30))
+                .foregroundStyle(.secondary)
+
+            Text("No folder open")
+                .font(.headline)
+
+            Button("Open Folder…") {
+                app.openFolderPanel()
+            }
+
+            Button("New Project…") {
+                app.sheet = .newSimProject
+            }
+            .buttonStyle(.link)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var projectList: some View {
+        List(selection: $app.selection) {
+            ForEach(app.rootNodes) { root in
+                projectSection(root)
+            }
+        }
+        .listStyle(.sidebar)
+        .focusable()
+        .focused($sidebarFocused)
+        .onChange(of: app.selection) { _, newSelection in
+            guard let newSelection else { return }
+            var isDirectory: ObjCBool = false
+            let exists = FileManager.default.fileExists(atPath: newSelection.path, isDirectory: &isDirectory)
+            guard exists else { return }
+            Task { @MainActor in app.selectionChanged(newSelection) }
+        }
+        // Handle both delete shortcuts in one key event so Command-Option-Delete
+        // cannot be swallowed by the less-specific Command-Delete handler.
+        .onKeyPress(.delete, phases: .down) { keyPress in
+            guard sidebarFocused, let selected = app.selection,
+                  FileManager.default.fileExists(atPath: selected.path),
+                  keyPress.modifiers.contains(.command) else { return .ignored }
+
+            let permanently = keyPress.modifiers.contains(.option)
+            app.confirmDelete(selected, permanently: permanently)
+            return .handled
+        }
+        .onKeyPress(.return, phases: .down) { _ in
+            guard sidebarFocused, let selected = app.selection,
+                  FileManager.default.fileExists(atPath: selected.path) else { return .ignored }
+            app.promptRename(selected)
+            return .handled
+        }
+    }
+
+    private func projectSection(_ root: FileNode) -> some View {
+        Section {
+            projectRows(root)
+        } header: {
+            projectHeader(root)
+        }
+    }
+
+    private func projectRows(_ root: FileNode) -> some View {
+        ForEach(root.children ?? []) { node in
+            FileTreeRow(
+                node: node,
+                expandedDirectories: $app.expandedDirectories,
+                sidebarFocused: $sidebarFocused
+            )
+        }
+    }
+
+    private func projectHeader(_ root: FileNode) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "shippingbox.fill")
+                .foregroundStyle(.tint)
+
+            Text(root.name)
+                .fontWeight(.semibold)
+
+            Spacer(minLength: 4)
+
+            Menu {
+                Button("New Verilog File…") {
+                    app.promptNewFile(.verilog, in: root.url)
+                }
+
+                Button("New Folder…") {
+                    app.promptNewFolder(in: root.url)
+                }
+
+                Button("Reveal in Finder") {
+                    app.reveal(root.url)
+                }
+
+                Divider()
+
+                Button("Close Project") {
+                    app.closeProject(root.url)
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+        }
+    }
+}
+
+struct FileTreeRow: View {
+    let node: FileNode
+    @Binding var expandedDirectories: Set<URL>
+    @FocusState.Binding var sidebarFocused: Bool
+
+    private var isExpanded: Binding<Bool> {
+        Binding(
+            get: {
+                expandedDirectories.contains(node.url.standardizedFileURL)
+            },
+            set: { expanded in
+                let url = node.url.standardizedFileURL
+
+                if expanded {
+                    expandedDirectories.insert(url)
+                } else {
+                    expandedDirectories.remove(url)
                 }
             }
+        )
+    }
+
+    @ViewBuilder
+    var body: some View {
+        if node.isDirectory {
+            DisclosureGroup(isExpanded: isExpanded) {
+                ForEach(node.children ?? []) { child in
+                    FileTreeRow(
+                        node: child,
+                        expandedDirectories: $expandedDirectories,
+                        sidebarFocused: $sidebarFocused
+                    )
+                }
+            } label: {
+                FileRow(node: node, sidebarFocused: $sidebarFocused)
+            }
+        } else {
+            FileRow(node: node, sidebarFocused: $sidebarFocused)
         }
     }
 }
@@ -100,29 +225,72 @@ struct SidebarView: View {
 struct FileRow: View {
     @EnvironmentObject var app: AppState
     let node: FileNode
+    @FocusState.Binding var sidebarFocused: Bool
+
     var body: some View {
-        let row = Label(node.name, systemImage: node.icon).lineLimit(1)
+        let directory = node.isDirectory
+            ? node.url
+            : node.url.deletingLastPathComponent()
+
+        let row = Label(node.name, systemImage: node.icon)
+            .lineLimit(1)
             .contextMenu {
-                let dir = node.isDirectory ? node.url : node.url.deletingLastPathComponent()
-                Button("New Verilog File…") { app.promptNewFile(.verilog, in: dir) }
-                Button("New SystemVerilog File…") { app.promptNewFile(.systemVerilog, in: dir) }
-                Button("New Testbench…") { app.promptNewFile(.testbench, in: dir) }
-                Button("New Folder…") { app.promptNewFolder(in: dir) }
+                Button("New Verilog File…") {
+                    app.promptNewFile(.verilog, in: directory)
+                }
+
+                Button("New SystemVerilog File…") {
+                    app.promptNewFile(.systemVerilog, in: directory)
+                }
+
+                Button("New Testbench…") {
+                    app.promptNewFile(.testbench, in: directory)
+                }
+
+                Button("New Folder…") {
+                    app.promptNewFolder(in: directory)
+                }
+
                 Divider()
-                Button("Rename…") { app.promptRename(node.url) }
-                Button("Duplicate") { app.duplicate(node.url) }
-                Button("Move to Trash…", role: .destructive) { app.confirmDelete(node.url) }
+
+                Button("Rename…") {
+                    app.promptRename(node.url)
+                }
+
+                Button("Duplicate") {
+                    app.duplicate(node.url)
+                }
+
+                Button("Move to Trash", role: .destructive) {
+                    app.confirmDelete(node.url, permanently: false)
+                }
+
+                Button("Delete Permanently…", role: .destructive) {
+                    app.confirmDelete(node.url, permanently: true)
+                }
+
                 Divider()
-                Button("Reveal in Finder") { app.reveal(node.url) }
-                Button("Open Terminal Here") { app.showTerminal(new: true, at: dir) }
+
+                Button("Reveal in Finder") {
+                    app.reveal(node.url)
+                }
+
+                Button("Open Terminal Here") {
+                    app.showTerminal(new: true, at: directory)
+                }
             }
             .draggable(node.url)
             .tag(node.url)
+
         if node.isDirectory {
-            row.dropDestination(for: URL.self) { urls, _ in app.move(urls, into: node.url); return true }
-        } else {
             row
-                .contentShape(Rectangle())
+                .simultaneousGesture(TapGesture().onEnded { sidebarFocused = true })
+                .dropDestination(for: URL.self) { urls, _ in
+                    app.move(urls, into: node.url)
+                    return true
+                }
+        } else {
+            row.contentShape(Rectangle())
         }
     }
 }
@@ -302,6 +470,11 @@ struct PlainTextEditor: NSViewRepresentable {
 
         DispatchQueue.main.async {
             context.coordinator.highlight(in: tv)
+            // Opening a file should put keyboard focus in the editor, not leave
+            // it trapped in the sidebar's selection list.
+            if let window = tv.window {
+                window.makeFirstResponder(tv)
+            }
         }
 
         return scroll

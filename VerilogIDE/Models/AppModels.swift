@@ -34,14 +34,20 @@ struct PromptRequest: Identifiable {
     var handler: (String) -> Void
 }
 
+struct DesignSourceCandidate: Identifiable, Hashable, Sendable {
+    public var id: String { "\(testbench.file.standardizedFileURL.path)#\(testbench.name)->\(module.file.standardizedFileURL.path)#\(module.name)" }
+    let testbench: VerilogModule
+    let module: VerilogModule
+}
+
 enum AppSheet: Identifiable {
     case newSimProject, newFPGAProject, fpgaSettings, pinPlanner, toolchain, noTestbench, programConfirm
-    case testbenchChooser([TestbenchCandidate]), dumpMissing(String), prompt(PromptRequest)
+    case testbenchChooser([TestbenchCandidate]), designSourceChooser([DesignSourceCandidate]), dumpMissing(String), prompt(PromptRequest)
     var id: String {
         switch self {
         case .newSimProject: return "newSim"; case .newFPGAProject: return "newFPGA"; case .fpgaSettings: return "fpgaSettings"
         case .pinPlanner: return "pins"; case .toolchain: return "tools"; case .noTestbench: return "noTB"; case .programConfirm: return "program"
-        case .testbenchChooser: return "chooseTB"; case .dumpMissing(let n): return "dump-\(n)"; case .prompt(let p): return "prompt-\(p.id)"
+        case .testbenchChooser: return "chooseTB"; case .designSourceChooser: return "chooseDesignSource"; case .dumpMissing(let n): return "dump-\(n)"; case .prompt(let p): return "prompt-\(p.id)"
         }
     }
 }
@@ -81,12 +87,24 @@ final class FileNode: Identifiable, Hashable {
     static func == (a: FileNode, b: FileNode) -> Bool { a.url == b.url }
     func hash(into h: inout Hasher) { h.combine(url) }
 
+    private static let ignoredDirectoryNames: Set<String> = [
+        "build", "DerivedData", "node_modules", ".build", ".git"
+    ]
+
     static func load(_ url: URL, depth: Int = 0) -> FileNode {
         let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
         guard isDir else { return FileNode(url: url, isDirectory: false, children: nil) }
         guard depth < 8 else { return FileNode(url: url, isDirectory: true, children: []) }
-        let items = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
-        let nodes = items.map { load($0, depth: depth + 1) }.sorted {
+        let items = (try? FileManager.default.contentsOfDirectory(
+            at: url,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        let nodes = items.compactMap { item -> FileNode? in
+            let itemIsDirectory = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            if itemIsDirectory && ignoredDirectoryNames.contains(item.lastPathComponent) { return nil }
+            return load(item, depth: depth + 1)
+        }.sorted {
             if $0.isDirectory != $1.isDirectory { return $0.isDirectory }
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }

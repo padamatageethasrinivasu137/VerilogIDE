@@ -3,7 +3,7 @@ import AppKit
 import VerilogIDECore
 
 /// Minimal AppKit control used to distinguish an AppKit/TextKit rendering problem
-/// from a problem in the production CodeEditor wrapper.
+/// from a problem in the production PlainTextEditor wrapper used by EditorPane.
 private struct PlainAppKitTextViewProbe: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSTextView.scrollableTextView()
@@ -55,7 +55,7 @@ private struct PlainAppKitTextViewProbe: NSViewRepresentable {
 
 private struct ProductionEditorPreview: View {
     @State private var source = """
-    // Production CodeEditor preview
+    // The editor wrapper currently used by EditorPane
     module mux2 (
         input  wire a,
         input  wire b,
@@ -65,14 +65,28 @@ private struct ProductionEditorPreview: View {
         assign y = sel ? b : a;
     endmodule
     """
+    @State private var fontSize = 13.0
+    @State private var findPresented = false
+    @State private var findQuery = ""
+    @State private var replacement = ""
+    @State private var nextRevision = 0
+    @State private var previousRevision = 0
+    @State private var replaceRevision = 0
+    @State private var replaceAllRevision = 0
 
     var body: some View {
-        CodeEditor(
+        PlainTextEditor(
             text: $source,
-            font: .monospacedSystemFont(ofSize: 14, weight: .regular),
-            diagnostics: [],
-            jump: nil,
-            fileURL: URL(fileURLWithPath: "/tmp/mux2.v")
+            fontSize: $fontSize,
+            findPresented: $findPresented,
+            findQuery: $findQuery,
+            replacement: $replacement,
+            nextRevision: $nextRevision,
+            previousRevision: $previousRevision,
+            replaceRevision: $replaceRevision,
+            replaceAllRevision: $replaceAllRevision,
+            jumpRequest: nil,
+            font: .monospacedSystemFont(ofSize: fontSize, weight: .regular)
         )
         .frame(minWidth: 600, minHeight: 360)
     }
@@ -83,7 +97,7 @@ private struct ProductionEditorPreview: View {
         .frame(minWidth: 600, minHeight: 360)
 }
 
-#Preview("Production CodeEditor") {
+#Preview("Production EditorPane Text View") {
     ProductionEditorPreview()
         .frame(minWidth: 600, minHeight: 360)
 }

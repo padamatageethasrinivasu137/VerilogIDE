@@ -2,6 +2,7 @@ import Foundation
 
 public enum Tool: String, CaseIterable, Codable, Sendable, Identifiable {
     case iverilog, vvp, gtkwave, yosys, nextpnrXilinx = "nextpnr-xilinx", openFPGALoader, verilator, vivado, ssh, rsync, brew
+    public static let simulationTools: [Tool] = [.iverilog, .vvp, .gtkwave, .brew]
     public var id: String { rawValue }
 
     public var displayName: String {
@@ -188,9 +189,9 @@ public final class ToolLocator: @unchecked Sendable {
         return ToolInfo(tool: tool, path: path, version: version, status: status(for: tool))
     }
 
-    public func allInfo() async -> [ToolInfo] {
+    public func allInfo(tools: [Tool] = Tool.allCases) async -> [ToolInfo] {
         var out: [ToolInfo] = []
-        for t in Tool.allCases { out.append(await info(for: t)) }
+        for t in tools { out.append(await info(for: t)) }
         return out
     }
 }

@@ -3,10 +3,10 @@
 ## Current handoff
 
 - Date: 2026-12-13
-- Branch: main (planning documents only)
+- Branch: main (direct implementation checkpoints authorized by owner)
 - Source baseline: [840a338cae41295f5c32a383ada9d07668f87cbe](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe)
-- Current phase: P00 — not started; planning established.
-- Next action after owner starts implementation: BASE-02 create development/core-completion from the planning commit; BASE-03 restore ignore protections and BASE-04 fix sample verification before baseline tests.
+- Current phase: P00 — baseline and scope implementation; acceptance pending.
+- Next action: pull main on Mac, run Scripts/test_all.sh and manually verify simulation-only workspace. P00 gates remain open.
 - Governing files: [plan.md](plan.md), [checklist.md](checklist.md), [problems.md](problems.md).
 - Release target: v1.0.0 simulation-focused native macOS IDE, matching owner's approved dark workspace reference.
 
@@ -55,3 +55,11 @@ Prepared the four coordinated governance files for a documentation-only commit o
 - Next unblocked task and phase gate status:
 
 Append, do not erase previous session evidence. Keep this current handoff accurate. Record blocked checks honestly; no invented tests, commits, release or background execution claims.
+
+## Session 001 — 2026-12-13 / P00 / BASE-02,03,04,05,06 and SCOPE-01/02
+
+- Starting main SHA: e031a37660a7d4fe5add773edb2e4c86b25fee8b. Owner explicitly authorized direct commits to main and manual Mac verification after pull; plan/checklist updated for this branch decision.
+- Restored missing ignore entries and backup patterns; tracked sample history unchanged. Corrected mux2 fixture path, replaced backup/delete/restore of user waveform files with isolated temporary fixture copies. Added complete macOS verification command with Debug build and tool version logging.
+- Removed active FPGA menu, toolbar, welcome/palette entries, status part display and FPGA panel/sheet routes; retained dormant legacy source code. Tool discovery restricted to simulation tools, stopped loading FPGA configuration/reports during workspace refresh. Primary panel tabs now Terminal, Problems, Simulation, Signals; output/history/search available in menu. Clean button/menu/palette share simulation cleaner; busy and root-alias guard added, ownership risks remain open for P05.
+- Verification: fetched exact starting sources and performed guarded source edits and static review. No native build or actual Icarus tests executed in this connector session (Linux host, no Xcode/Icarus, direct GitHub network unavailable). GitHub publication is not a build. CI configuration to be added separately if permitted; BASE-06 remains unchecked.
+- Mac instructions: git pull --ff-only origin main; Scripts/test_all.sh; open VerilogIDE.xcodeproj and run Debug. Verify startup, toolchain manager shows only simulation tools, menu/palette and bottom panel scope, open an existing project, Run and Stop, and no FPGA settings appear. Avoid Clean on valuable projects until ownership fixes. Send errors/output and screenshots. No phase acceptance or release claimed.

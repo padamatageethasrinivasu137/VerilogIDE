@@ -3,26 +3,12 @@
 # Usage: Scripts/verify_samples.sh (requires iverilog + vvp on PATH)
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SAMPLES="$ROOT/Samples"
-B="$(mktemp -d "${TMPDIR:-/tmp}/verilogide-samples.XXXXXX")"
+SOURCE_SAMPLES="$ROOT/Samples"
+B="$(mktemp -d "${TMPDIR:-/tmp}/verilogide-samples.XXXXXX")" || exit 2
+SAMPLES="$B/Samples"
 pass=0
 fail=0
-# Preserve any sample waveform files that existed before verification.
-for name in waveform.vcd and_gate.vcd; do
-  if [ -f "$SAMPLES/mux2_demo/simulation/$name" ]; then
-    cp -p "$SAMPLES/mux2_demo/simulation/$name" "$B/$name.original"
-  fi
-done
-cleanup() {
-  rm -f "$SAMPLES/mux2_demo/simulation/waveform.vcd" "$SAMPLES/mux2_demo/simulation/and_gate.vcd"
-  for name in waveform.vcd and_gate.vcd; do
-    if [ -f "$B/$name.original" ]; then
-      cp -p "$B/$name.original" "$SAMPLES/mux2_demo/simulation/$name"
-    fi
-  done
-  rm -rf "$B"
-}
-trap cleanup EXIT
+trap 'rm -rf "$B"' EXIT
 ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }
 bad() { echo "  FAIL  $1"; fail=$((fail + 1)); }
 
@@ -31,11 +17,21 @@ if ! command -v iverilog >/dev/null 2>&1 || ! command -v vvp >/dev/null 2>&1; th
   exit 2
 fi
 
+# Copy source fixtures only, never generated files or existing waveform output.
+# Each simulator invocation writes exclusively to this temporary workspace.
+for project in mux2_demo no_testbench invalid_verilog multiple_testbenches missing_dumpvars; do
+  mkdir -p "$SAMPLES/$project/simulation" || exit 2
+  cp -R "$SOURCE_SAMPLES/$project/src" "$SAMPLES/$project/" || exit 2
+  if [ -d "$SOURCE_SAMPLES/$project/testbench" ]; then
+    cp -R "$SOURCE_SAMPLES/$project/testbench" "$SAMPLES/$project/" || exit 2
+  fi
+done
+
 printf '1. mux2_demo: compile + run + VCD\n'
 if (
   cd "$SAMPLES/mux2_demo" &&
   rm -f simulation/waveform.vcd &&
-  iverilog -g2012 -s mux2_tb -o "$B/mux2.vvp" src/mux/mux_2.v testbench/mux2_tb.v &&
+  iverilog -g2012 -s mux2_tb -o "$B/mux2.vvp" src/mux/mux2.v testbench/mux2_tb.v &&
   (cd simulation && vvp -n "$B/mux2.vvp" >/dev/null) &&
   [ -s simulation/waveform.vcd ] &&
   grep -q '\$enddefinitions' simulation/waveform.vcd

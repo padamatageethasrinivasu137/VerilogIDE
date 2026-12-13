@@ -133,18 +133,18 @@ final class AppState: ObservableObject {
         }
     }
     func applyToolSettings() {
-        for t in Tool.allCases { locator.setOverride(UserDefaults.standard.string(forKey: "path.\(t.rawValue)"), for: t) }
+        for t in Tool.simulationTools { locator.setOverride(UserDefaults.standard.string(forKey: "path.\(t.rawValue)"), for: t) }
     }
-    func refreshTools() { Task { applyToolSettings(); locator.resetCache(); toolInfos = await locator.allInfo() } }
+    func refreshTools() { Task { applyToolSettings(); locator.resetCache(); toolInfos = await locator.allInfo(tools: Tool.simulationTools) } }
     func detectTools() {
         Task {
             locator.resetCache()
-            for t in Tool.allCases {
+            for t in Tool.simulationTools {
                 UserDefaults.standard.removeObject(forKey: "path.\(t.rawValue)"); locator.setOverride(nil, for: t)
                 if let p = locator.locate(t) { UserDefaults.standard.set(p, forKey: "path.\(t.rawValue)") }
             }
             applyToolSettings()
-            toolInfos = await locator.allInfo()
+            toolInfos = await locator.allInfo(tools: Tool.simulationTools)
         }
     }
 
@@ -221,11 +221,13 @@ final class AppState: ObservableObject {
     }
 
     func refreshProject() {
-        guard let root = activeProjectRoot else { fpgaConfig = nil; history = []; pinDB = nil; return }
-        fpgaConfig = FPGAProjectConfig.load(from: root)
-        history = BuildHistory.load(root)
-        pinDB = fpgaConfig.flatMap { PinDatabase.load(root: root, part: $0.part) }
-        if let cfg = fpgaConfig { reloadReports(root: root, cfg: cfg) } else { resources = []; timing = nil; drcLines = [] }
+        // Legacy FPGA data stays on disk, but is not loaded or activated in v1.
+        fpgaConfig = nil
+        pinDB = nil
+        resources = []
+        timing = nil
+        drcLines = []
+        history = activeSimulationProjectRoot.map { BuildHistory.load($0) } ?? []
     }
 
     private func persistRoots() { UserDefaults.standard.set(roots.map { $0.path }, forKey: "workspaces") }
@@ -340,6 +342,7 @@ final class AppState: ObservableObject {
     /// Cleans generated simulation outputs only. FPGA outputs and user files outside
     /// the configured waveform directory are not included in this operation.
     func cleanProjectArtifacts() {
+        guard !isBusy else { showError("Clean unavailable", "Stop the current simulation before cleaning."); return }
         guard let root = activeSimulationProjectRoot?.standardizedFileURL else {
             statusText = "No project is open"
             return
@@ -360,7 +363,7 @@ final class AppState: ObservableObject {
         var removed = 0
         let simulationBuild = root.appendingPathComponent("build/sim", isDirectory: true)
         let buildPath = simulationBuild.resolvingSymlinksInPath().standardizedFileURL.path
-        guard buildPath == rootPath || buildPath.hasPrefix(rootPath + "/") else {
+        guard buildPath.hasPrefix(rootPath + "/") else {
             showError("Clean unavailable", "The simulation build directory resolves outside the project. No files were removed.")
             return
         }
@@ -740,21 +743,14 @@ final class AppState: ObservableObject {
         [PaletteCommand(title: "Run Simulation", shortcut: "⌘R") { self.runSimulation() },
          PaletteCommand(title: "Stop Process", shortcut: "⌘.") { self.stopProcess() },
          PaletteCommand(title: "Open Waveform", shortcut: "⇧⌘W") { self.openWaveform() },
-         PaletteCommand(title: "Synthesize", shortcut: "⌥⌘1") { self.runFPGA(.synthesis) },
-         PaletteCommand(title: "Implement", shortcut: "⌥⌘2") { self.runFPGA(.implementation) },
-         PaletteCommand(title: "Generate Bitstream", shortcut: "⌥⌘3") { self.runFPGA(.bitstream) },
-         PaletteCommand(title: "Program FPGA…", shortcut: "⌥⌘4") { self.runFPGA(.program) },
-         PaletteCommand(title: "Clean Build", shortcut: "") { self.cleanBuild() },
-         PaletteCommand(title: "Rebuild Project", shortcut: "") { self.rebuild() },
+         PaletteCommand(title: "Clean Simulation Files", shortcut: "") { self.cleanProjectArtifacts() },
+         PaletteCommand(title: "Simulation History", shortcut: "") { self.bottomTab = .history; self.showBottomPanel = true },
+         PaletteCommand(title: "Find in Files", shortcut: "⇧⌘F") { self.bottomTab = .search; self.showBottomPanel = true },
          PaletteCommand(title: "New Verilog File…", shortcut: "⌘N") { self.promptNewFile(.verilog) },
          PaletteCommand(title: "New Testbench…", shortcut: "") { self.promptNewFile(.testbench) },
          PaletteCommand(title: "Open Folder…", shortcut: "⇧⌘O") { self.openFolderPanel() },
          PaletteCommand(title: "New Project…", shortcut: "") { self.sheet = .newSimProject },
-         PaletteCommand(title: "New FPGA Project…", shortcut: "") { self.sheet = .newFPGAProject },
-         PaletteCommand(title: "FPGA Project Settings…", shortcut: "") { self.sheet = .fpgaSettings },
-         PaletteCommand(title: "Pin Planner…", shortcut: "⇧⌘K") { self.sheet = .pinPlanner },
          PaletteCommand(title: "Toolchain Manager…", shortcut: "") { self.sheet = .toolchain },
-         PaletteCommand(title: "Detect Hardware", shortcut: "") { self.detectHardware() },
          PaletteCommand(title: "New Terminal", shortcut: "⌃⇧`") { self.showTerminal(new: true) },
          PaletteCommand(title: "Toggle Bottom Panel", shortcut: "⌘J") { self.showBottomPanel.toggle() }]
     }

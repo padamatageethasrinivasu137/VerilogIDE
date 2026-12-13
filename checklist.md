@@ -1,11 +1,11 @@
 # VerilogIDE — implementation and acceptance checklist
 
-Baseline: 840a338, 2026-12-13. Planning only. IDs are stable; do not check an item without linked evidence in [report.md](report.md). Existing code is not equivalent to verified completion. P0 = safety/release blocker; P1 = required functionality/polish. All items below are required for v1 unless owner explicitly changes scope. Phase acceptance requires every required item in that phase; mark environment-blocked items with an evidence note, not a check.
+Baseline: 840a338, 2026-12-13. P00 implementation in progress. IDs are stable; do not check an item without linked evidence in [report.md](report.md). Existing code is not equivalent to verified completion. P0 = safety/release blocker; P1 = required functionality/polish. All items below are required for v1 unless owner explicitly changes scope. Phase acceptance requires every required item in that phase; mark environment-blocked items with an evidence note, not a check.
 
 ## P00 — baseline and scope
 - [x] BASE-01 Owner's Mac integration commit 840a338 verified on main.
-- [ ] BASE-02 Create development/core-completion from the planning commit; record HEAD.
-- [ ] BASE-03 Restore ignore protections (secrets, keys, backups, build outputs); keep local sample history out of commits.
+- [x] BASE-02 Owner authorized direct main development instead of a separate branch; planning HEAD e031a37 verified.
+- [x] BASE-03 Restore ignore protections (secrets, keys, backups, build outputs); keep local sample history out of commits.
 - [ ] BASE-04 Correct sample mux2 path; run verification in isolated temporary copies, without modifying user samples.
 - [ ] BASE-05 Run core tests, sample verification and native Xcode Debug build; record OS, Swift/Xcode and tool versions.
 - [ ] BASE-06 Add reproducible macOS CI/build/test scripts and document actual requirements.
@@ -95,4 +95,4 @@ Baseline: 840a338, 2026-12-13. Planning only. IDs are stable; do not check an it
 - [ ] REL-06 Owner approves actual app and screenshots; reviewed merge and v1.0.0 tag after approval only.
 - [ ] P07-GATE Release complete and final report published.
 
-Next implementation task: BASE-02, then BASE-03/04. Do not check later gates without evidence.
+Next: verify BASE-04/05/06 and SCOPE-01/02 on macOS; P00 remains open. Do not check later gates without evidence.

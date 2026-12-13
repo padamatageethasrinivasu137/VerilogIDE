@@ -27,7 +27,6 @@ struct VerilogIDEApp: App {
                 Button("New Folder…") { app.promptNewFolder() }
                 Divider()
                 Button("New Project…") { app.sheet = .newSimProject }
-                Button("New FPGA Project…") { app.sheet = .newFPGAProject }
                 Divider()
                 Button("Open File…") { app.openFilePanel() }.keyboardShortcut("o")
                 Button("Open Folder…") { app.openFolderPanel() }.keyboardShortcut("o", modifiers: [.command, .shift])
@@ -76,21 +75,9 @@ struct VerilogIDEApp: App {
                 Button("Stop Process") { app.stopProcess() }.keyboardShortcut(".")
                 Button("Open Waveform") { app.openWaveform() }.keyboardShortcut("w", modifiers: [.command, .shift])
                 Divider()
-                Button("Synthesize") { app.runFPGA(.synthesis) }.keyboardShortcut("1", modifiers: [.command, .option])
-                Button("Implement") { app.runFPGA(.implementation) }.keyboardShortcut("2", modifiers: [.command, .option])
-                Button("Generate Bitstream") { app.runFPGA(.bitstream) }.keyboardShortcut("3", modifiers: [.command, .option])
-                Button("Program FPGA…") { app.runFPGA(.program) }.keyboardShortcut("4", modifiers: [.command, .option])
-                Divider()
                 Button("Clean Simulation Files") { app.cleanProjectArtifacts() }
                     .disabled(app.activeSimulationProjectRoot == nil || app.isBusy)
                 Divider()
-                Button("Clean Build") { app.cleanBuild() }
-                    .disabled(app.fpgaConfig == nil || app.isBusy)
-                Button("Rebuild Project") { app.rebuild() }
-                    .disabled(app.fpgaConfig == nil || app.isBusy)
-                Divider()
-                Button("Pin Planner…") { app.sheet = .pinPlanner }.keyboardShortcut("k", modifiers: [.command, .shift])
-                Button("FPGA Project Settings…") { app.sheet = .fpgaSettings }
                 Button("Toolchain Manager…") { app.sheet = .toolchain }
             }
             CommandMenu("Terminal") {
@@ -126,6 +113,8 @@ struct VerilogIDEApp: App {
             CommandMenu("Go") {
                 Button("Command Palette…") { app.showPalette = true }.keyboardShortcut("p", modifiers: [.command, .shift])
                 Button("Find in Files") { app.bottomTab = .search; app.showBottomPanel = true }.keyboardShortcut("f", modifiers: [.command, .shift])
+                Button("Simulation History") { app.bottomTab = .history; app.showBottomPanel = true }
+                Button("Tool Output") { app.bottomTab = .output; app.showBottomPanel = true }
                 Button("Toggle Bottom Panel") { app.showBottomPanel.toggle() }.keyboardShortcut("j")
                 Button("New Terminal") { app.showTerminal(new: true) }.keyboardShortcut("`", modifiers: [.control, .shift])
             }

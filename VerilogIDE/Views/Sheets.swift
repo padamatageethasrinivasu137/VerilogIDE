@@ -8,12 +8,12 @@ struct SheetRouter: View {
     var body: some View {
         switch sheet {
         case .newSimProject: NewProjectSheet(fpga: false)
-        case .newFPGAProject: NewProjectSheet(fpga: true)
-        case .fpgaSettings: FPGASettingsSheet()
-        case .pinPlanner: PinPlannerSheet()
+        case .newFPGAProject, .fpgaSettings, .pinPlanner, .programConfirm:
+            SheetFrame(title: "Workflow unavailable", subtitle: "This release supports RTL simulation only.") {
+                Button("Done") { app.sheet = nil }.keyboardShortcut(.defaultAction)
+            }
         case .toolchain: ToolchainSheet()
         case .noTestbench: NoTestbenchSheet()
-        case .programConfirm: ProgramConfirmSheet()
         case .testbenchChooser(let c): TestbenchChooserSheet(candidates: c)
         case .designSourceChooser(let c): DesignSourceChooserSheet(candidates: c)
         case .dumpMissing(let n): DumpMissingSheet(testbench: n)
@@ -317,7 +317,7 @@ struct ToolchainSheet: View {
     @State private var expected = ""
     @State private var hashResult = ""
     var body: some View {
-        SheetFrame(title: "Toolchain Manager", subtitle: "Tools are detected from Homebrew paths, your login shell PATH and common Vivado locations. Nothing is installed without confirmation.") {
+        SheetFrame(title: "Toolchain Manager", subtitle: "Simulation tools are detected from Homebrew paths and your login shell PATH. Nothing is installed without confirmation.") {
             List(app.toolInfos) { t in
                 HStack(alignment: .top) {
                     Image(systemName: t.status == .installed ? "checkmark.circle.fill" : "circle.dashed").foregroundStyle(t.status == .installed ? .green : .secondary)

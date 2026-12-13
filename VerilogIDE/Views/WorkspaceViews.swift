@@ -20,18 +20,9 @@ struct MainToolbar: ToolbarContent {
             Button { app.openWaveform() } label: { Label("Waveform", systemImage: "waveform") }.help("Open Waveform (⇧⌘W)")
             Button { app.cleanProjectArtifacts() } label: { Label("Clean", systemImage: "sparkles") }
                 .disabled(app.activeSimulationProjectRoot == nil || app.isBusy)
-                .help("Remove generated simulation build and waveform files; does not clean FPGA outputs")
+                .help("Remove simulation build and waveform files (review project outputs first)")
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            Menu {
-                Button("Synthesize") { app.runFPGA(.synthesis) }
-                Button("Implement") { app.runFPGA(.implementation) }
-                Button("Generate Bitstream") { app.runFPGA(.bitstream) }
-                Button("Program FPGA…") { app.runFPGA(.program) }
-                Divider()
-                Button("Pin Planner…") { app.sheet = .pinPlanner }
-                Button("FPGA Project Settings…") { app.sheet = .fpgaSettings }
-            } label: { Label("FPGA", systemImage: "cpu") }.disabled(app.isBusy)
             Button { app.showBottomPanel.toggle() } label: { Label("Panel", systemImage: "rectangle.bottomthird.inset.filled") }.help("Toggle Panel (⌘J)")
             SettingsLink { Label("Settings", systemImage: "gearshape") }
         }
@@ -46,7 +37,6 @@ struct StatusBar: View {
             Text(app.statusText).lineLimit(1)
             Spacer()
             if app.errorCount > 0 { Label("\(app.errorCount)", systemImage: "xmark.octagon.fill").foregroundStyle(.red) }
-            if let c = app.fpgaConfig { Text(c.part).foregroundStyle(.secondary) }
         }
         .font(.caption).padding(.horizontal, 12).padding(.vertical, 4)
         .background(.bar)
@@ -1218,7 +1208,6 @@ struct WelcomeView: View {
             HStack {
                 Button("Open Folder…") { app.openFolderPanel() }.keyboardShortcut(.defaultAction)
                 Button("New Project…") { app.sheet = .newSimProject }
-                Button("New FPGA Project…") { app.sheet = .newFPGAProject }
             }.controlSize(.large)
             if !app.recentProjects.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
@@ -1239,7 +1228,7 @@ struct BottomPanel: View {
             HStack(spacing: 2) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 2) {
-                        ForEach(BottomTab.allCases) { t in
+                        ForEach(BottomTab.workspaceTabs) { t in
                             Button { app.bottomTab = t } label: {
                                 HStack(spacing: 4) { Image(systemName: t.icon); Text(t == .problems && !app.diagnostics.isEmpty ? "Problems (\(app.diagnostics.count))" : t.title) }
                                     .font(.caption).padding(.horizontal, 8).padding(.vertical, 4)
@@ -1248,6 +1237,14 @@ struct BottomPanel: View {
                         }
                     }
                 }
+                Menu {
+                    Button("Tool Output") { app.bottomTab = .output }
+                    Button("Simulation History") { app.bottomTab = .history }
+                    Button("Find in Files") { app.bottomTab = .search }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }.menuStyle(.borderlessButton).fixedSize()
+                .help("More panels")
                 Button { app.clearCurrentBottomTab() } label: { Image(systemName: "eraser") }
                     .buttonStyle(.borderless).help("Clear current tab: \(app.bottomTab.title)")
                 Button { app.showBottomPanel = false } label: { Image(systemName: "chevron.down") }.buttonStyle(.borderless).help("Collapse panel")
@@ -1260,10 +1257,9 @@ struct BottomPanel: View {
                 case .simulation: SimulationPanel()
                 case .output: ClearableLogPanel(channel: .output, title: "Output")
                 case .signals: SignalsPanel()
-                case .synthesis: StagePanel(stage: .synthesis)
-                case .implementation: StagePanel(stage: .implementation)
-                case .timing: TimingPanel()
-                case .hardware: HardwarePanel()
+                // Legacy FPGA states are not exposed in the simulation workspace.
+                case .synthesis, .implementation, .timing, .hardware:
+                    ContentUnavailableView("Panel unavailable", systemImage: "rectangle.slash")
                 case .history: HistoryPanel()
                 case .search: SearchPanel()
                 }

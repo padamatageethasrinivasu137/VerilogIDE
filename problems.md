@@ -1,14 +1,14 @@
 # VerilogIDE — defect and risk register
 
-Baseline: [840a338](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe). Updated 2026-12-13. No fixes performed in the planning session. P0 = potential data loss, core usability or release blocker; P1 = required correctness/quality. OPEN = needs work; VERIFY = suspected or runtime-dependent; FIXED requires a commit and regression evidence, not only a code change. Paths are relative to repository root.
+Baseline: [840a338](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe). Updated 2026-12-13. P00 fixes implemented; runtime verification pending. P0 = potential data loss, core usability or release blocker; P1 = required correctness/quality. OPEN = needs work; VERIFY = suspected or runtime-dependent; FIXED requires a commit and regression evidence, not only a code change. Paths are relative to repository root.
 
 | ID | Priority | State | Evidence / symptom | Acceptance or linked task |
 |---|---|---|---|---|
-| BASE-101 | P0 | OPEN | Scripts/verify_samples.sh uses src/mux/mux_2.v; committed sample is src/mux/mux2.v. | BASE-04 |
-| BASE-102 | P1 | OPEN | .gitignore lacks former secret/key and local backup exclusions; avoid committing owner backups and sample history. | BASE-03 |
+| BASE-101 | P0 | VERIFY | Scripts/verify_samples.sh uses src/mux/mux_2.v; committed sample is src/mux/mux2.v. | BASE-04 |
+| BASE-102 | P1 | VERIFY | .gitignore lacks former secret/key and local backup exclusions; avoid committing owner backups and sample history. | BASE-03 |
 | BASE-103 | P0 | VERIFY | Latest native Xcode build and actual Icarus regression runs not evidenced in this session; earlier source audit cannot establish build success. | BASE-05/06 |
 | BASE-104 | P1 | OPEN | INTEGRATION_NOTES.md may describe removed duplicate editor/backups despite duplicated editor files remaining; reconcile with actual source, not claims. | ED-01, REL-03 |
-| SCOPE-101 | P1 | OPEN | FPGA commands, panels, settings, palette and workflow remain in AppState, app menus and workspace views. | SCOPE-01/02 |
+| SCOPE-101 | P1 | VERIFY | FPGA commands, panels, settings, palette and workflow remain in AppState, app menus and workspace views. | SCOPE-01/02 |
 | DOC-101 | P0 | OPEN | AppState.swift closeProject forcibly closes project tabs. Unsaved buffers can be discarded. | DOC-02 |
 | DOC-102 | P0 | OPEN | AppState.swift close Save action calls save then finish even on error; saveAll has no success contract. | DOC-01, SIM-04 |
 | DOC-103 | P0 | OPEN | Dirty buffer vs external disk edit has no reliable conflict-resolution save gate. | DOC-03 |
@@ -42,3 +42,7 @@ For each defect: reproduce (or document a source-level invariant), link task ID,
 ## Current blockers
 
 Native AppKit UI testing and macOS Xcode builds require a Mac or macOS runner; actual GUI acceptance needs owner/local testing. Icarus and GTKWave availability must be established on the test host. No current evidence that those runtime tests have passed on baseline 840a338. Earlier review was static (and previous archive-check results are not a substitute for current build evidence). These are verification constraints, not reasons to rewrite existing functionality.
+
+## P00 implementation note
+
+Sample path corrected and sample execution isolated in temporary copies; ignore protections restored. FPGA toolbar/menu/palette routes, visible FPGA panels and automatic FPGA settings/report loading are excluded; legacy sources remain. Simulation tool discovery limited to Icarus, vvp, GTKWave and Homebrew. Cleanup is blocked when busy and rejects a build path resolving to the root; ownership safety remains open (do not use Clean on important projects yet). Scope and sample runtime gates remain pending macOS verification.

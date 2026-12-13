@@ -10,7 +10,7 @@ local Swift package.
 - Xcode 15.3 or later (recommended: current stable Xcode)
 - Icarus Verilog (`iverilog` and `vvp`) for simulation
 - GTKWave for external waveform viewing (optional)
-- Vivado / open-source FPGA tools only for the relevant FPGA workflows
+- FPGA workflows are excluded from the active v1 application; existing FPGA sources and user data are retained.
 
 ## Open in Xcode
 
@@ -57,6 +57,16 @@ Scripts/build_app.sh
 ```
 
 ## Tests
+
+For the complete baseline gate on macOS (Xcode, Swift and Icarus installed):
+
+```bash
+Scripts/test_all.sh
+```
+
+This records tool versions, runs the Swift core tests and six sample checks in temporary copies, and builds the native Debug application. It does not launch the GUI or install the app. The sample checks do not prove the entire GUI simulation pipeline. Native editor, terminal, file operations and waveform interaction still require manual verification.
+
+For individual checks:
 
 ```bash
 swift test --package-path Packages/VerilogIDECore

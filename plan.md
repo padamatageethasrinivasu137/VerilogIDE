@@ -2,7 +2,7 @@
 
 **Established:** 2026-12-13  
 **Source baseline:** [840a338](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe) (owner's integrated Mac source).  
-**Status:** Planning; implementation not started.  
+**Status:** P00 implementation in progress.  
 **Authority:** Owner's scope and approved dark workspace reference supplied 2026-12-13. This document governs development; [checklist.md](checklist.md) is the acceptance ledger, [problems.md](problems.md) the defect register, and [report.md](report.md) the session log.
 
 ## 1. Product and non-goals
@@ -89,7 +89,7 @@ P07: Run unit/integration and macOS UI acceptance on pinned commit, test clean i
 
 ## 5. Working protocol for every session
 
-- Read all four governance documents and current branch HEAD; inspect changes since baseline. Start the first unchecked unblocked task in order. Use one development branch `development/core-completion` from the documentation commit; main is the accepted baseline until reviewed merge. Never force push or overwrite owner work. Do not begin implementation during planning-only session.
+- Read all four governance documents and current branch HEAD; inspect changes since baseline. Start the first unchecked unblocked task in order. Owner override (2026-12-13): commit bounded implementation checkpoints directly to `main` for pull-and-test on the Mac; no separate development branch is required. Never force push or overwrite owner work. Do not begin implementation during planning-only session.
 - Make bounded coherent commits, preserve existing features, add regression tests before/with each fix, and review diff. Do not use generated samples, backups, credentials, machine-specific paths, waveform outputs or local history as commits.
 - Run appropriate tests and actual macOS checks where possible. Record commands, environment, exact results, commit and limitations. Syntax parsing is not a build; CI is not human UI acceptance. Unavailable tests remain unchecked/blocked, not passed. Independent unblocked tasks can proceed after documenting environment blockers; do not mark a phase accepted with unmet gates.
 - Update checklist, problems and report each session, publish progress with source changes. Do not rewrite acceptance criteria to make failed tests pass. Scope changes or release approval require owner agreement. Escalate destructive changes and major architecture deviations; otherwise proceed through authorized tasks without unnecessary re-planning.

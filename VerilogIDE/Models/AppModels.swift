@@ -3,6 +3,7 @@ import VerilogIDECore
 
 enum BottomTab: String, CaseIterable, Identifiable {
     case terminal, problems, simulation, output, signals, synthesis, implementation, timing, hardware, history, search
+    static let workspaceTabs: [Self] = [.terminal, .problems, .simulation, .signals]
     var id: String { rawValue }
     var title: String {
         switch self {

@@ -65,6 +65,7 @@ Baseline: 840a338, 2026-12-13. P00 implementation in progress. IDs are stable; d
 - [ ] WAVE-01 Validate VCD, handle missing/invalid/time-zero/large headers, signal metadata and ordering.
 - [ ] WAVE-02 Reliable GTKWave launch/save config and zoom, optional dependency; helpful manual open if absent. P00 owner GTKWave retest passed: four ordered signals displayed, full 0–165 ns range. Failure-path CI regression and broader coverage pending.
 - [ ] WAVE-03 Old waveform distinct from current run; no stale success after fail, stop or clean.
+- [ ] WAVE-04 One viewer per canonical VCD path across source/testbench tabs and reruns; in-place reload/raise, different VCDs independent, closed viewer reopened. Owner Mac acceptance and CI pending.
 - [ ] P04-GATE Actual Icarus regression scenarios (valid, invalid, missing/multiple TB, wrapper, timeout, stop, spaces, SV).
 
 ## P05 — generated artifact cleanup

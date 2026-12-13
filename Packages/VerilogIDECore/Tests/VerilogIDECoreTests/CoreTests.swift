@@ -223,4 +223,34 @@ final class CoreTests: XCTestCase {
         let result = try await WaveformManager(locator: locator).launch(vcd: vcd, saveFile: save)
         if case .handedOff = result {} else { XCTFail("An early successful exit is only a handoff") }
     }
+    func testWaveformViewerReuseByCanonicalVCDPath() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let vcd = root.appendingPathComponent("waveform.vcd")
+        let alias = root.appendingPathComponent("alias.vcd")
+        try Data().write(to: vcd)
+        try fm.createSymbolicLink(at: alias, withDestinationURL: vcd)
+        let launcher = root.appendingPathComponent("fake-gtkwave")
+        // A zero-exit launcher simulates a detached viewer; it must never be
+        // mistaken for a confirmed GUI or cause another launch for this path.
+        try "#!/bin/sh\nprintf 'launch\\n' >> launches.txt\nexit 0\n".write(to: launcher, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: launcher.path)
+        let locator = ToolLocator()
+        locator.setOverride(launcher.path, for: .gtkwave)
+        let manager = WaveformManager(locator: locator)
+        let first = try await manager.launch(vcd: vcd, saveFile: nil)
+        if case .handedOff = first {} else { XCTFail("Expected handoff") }
+        // Replace the same VCD path, just as a new simulation does.
+        try Data("new waveform".utf8).write(to: vcd, options: .atomic)
+        let second = try await manager.launch(vcd: alias, saveFile: nil)
+        if case .reusedNeedsManualReload = second {} else { XCTFail("Expected reuse without an acknowledged reload") }
+        let launches = try String(contentsOf: root.appendingPathComponent("launches.txt"), encoding: .utf8)
+        XCTAssertEqual(launches, "launch\n")
+        let other = root.appendingPathComponent("other.vcd")
+        try Data().write(to: other)
+        _ = try await manager.launch(vcd: other, saveFile: nil)
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("launches.txt"), encoding: .utf8), "launch\nlaunch\n")
+    }
 }

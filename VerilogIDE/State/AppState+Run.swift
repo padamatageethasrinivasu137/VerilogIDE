@@ -380,6 +380,12 @@ extension AppState {
                     message = "GTKWave process started for \(url.lastPathComponent)."
                 case .handedOff:
                     message = "GTKWave launcher returned successfully for \(url.lastPathComponent)."
+                case .reloaded:
+                    message = "Reused GTKWave viewer for \(url.lastPathComponent); reload acknowledged."
+                case .reusedNeedsManualReload:
+                    message = "Existing GTKWave viewer retained for \(url.lastPathComponent). Automatic reload was not acknowledged; use Reload Waveform in GTKWave. If the launcher handed off without tracking and the window is closed, restart VerilogIDE to reopen it."
+                case .launchInProgress:
+                    message = "GTKWave launch already in progress for \(url.lastPathComponent)."
                 }
                 log(.sim, LogLine("\(message) Prepared \(min(400, chosen.count)) ordered signals; window visibility is not verified.", .info))
 

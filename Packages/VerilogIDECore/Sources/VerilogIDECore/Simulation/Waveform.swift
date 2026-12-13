@@ -101,12 +101,21 @@ public enum WaveformError: LocalizedError {
 public enum WaveformLaunchResult: Sendable {
     case running
     case handedOff
+    case reloaded
+    case reusedNeedsManualReload
+    case launchInProgress
 }
 
 public final class WaveformManager: @unchecked Sendable {
     private let locator: ToolLocator
     private let lock = NSLock()
-    private var launched: Process?
+    private struct Viewer {
+        let process: Process
+        let control: URL
+        let handedOff: Bool
+    }
+    private var viewers: [URL: Viewer] = [:]
+    private var inFlight: Set<URL> = []
     public init(locator: ToolLocator = .shared) { self.locator = locator }
 
     /// Validates a VCD (exists, non-empty, has definitions and value changes) and reads its signal hierarchy.
@@ -187,6 +196,70 @@ public final class WaveformManager: @unchecked Sendable {
         try s.write(to: url, atomically: true, encoding: .utf8)
     }
 
+    /// A private, per-viewer control directory contains only our own script and
+    /// request/acknowledgment files. The script never evaluates request contents.
+    private static func makeControlDirectory() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("verilogide-wave-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        do {
+            // Encode the directory as hex to avoid Tcl quoting/injection issues
+            // even if TMPDIR contains whitespace or special characters.
+            let hex = dir.path.utf8.map { String(format: "%02x", $0) }.joined()
+            let script = """
+            set ideDir [encoding convertfrom utf-8 [binary format H* \(hex)]]
+            set ideRequest [file join $ideDir request]
+            set ideAck [file join $ideDir ack]
+            set ideHeartbeat [file join $ideDir heartbeat]
+            if {[file isdirectory $ideDir]} {
+                catch {
+                    set ideHandle [open $ideHeartbeat w]
+                    close $ideHandle
+                }
+                if {[file exists $ideRequest]} {
+                    set ideHandle [open $ideRequest r]
+                    set ideToken [read $ideHandle]
+                    close $ideHandle
+                    file delete -- $ideRequest
+                    if {![catch {gtkwave::reLoadFile}]} {
+                        catch {gtkwave::presentWindow}
+                        set ideHandle [open $ideAck w]
+                        puts -nonewline $ideHandle $ideToken
+                        close $ideHandle
+                    }
+                }
+            }
+            """
+            try script.write(to: dir.appendingPathComponent("reload.tcl"), atomically: true, encoding: .utf8)
+            return dir
+        } catch {
+            try? FileManager.default.removeItem(at: dir)
+            throw error
+        }
+    }
+
+    private static func heartbeatAge(_ viewer: Viewer) -> TimeInterval? {
+        let url = viewer.control.appendingPathComponent("heartbeat")
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let date = attrs[.modificationDate] as? Date else { return nil }
+        return Date().timeIntervalSince(date)
+    }
+
+    private static func reload(_ viewer: Viewer) async throws -> WaveformLaunchResult {
+        let token = UUID().uuidString
+        try token.write(to: viewer.control.appendingPathComponent("request"),
+                        atomically: true, encoding: .utf8)
+        for _ in 0..<15 {
+            try await Task.sleep(nanoseconds: 200_000_000)
+            if (try? String(contentsOf: viewer.control.appendingPathComponent("ack"), encoding: .utf8)) == token {
+                return .reloaded
+            }
+            if !viewer.handedOff && !viewer.process.isRunning { break }
+        }
+        return .reusedNeedsManualReload
+    }
+
     /// Request a viewer launch, retaining bounded startup diagnostics. Neither
     /// a running process nor a successful launcher handoff proves a GUI is visible.
     @discardableResult
@@ -196,6 +269,29 @@ public final class WaveformManager: @unchecked Sendable {
         guard fm.fileExists(atPath: vcd.path) else { throw WaveformError.missing(vcd) }
         if let saveFile, !fm.fileExists(atPath: saveFile.path) { throw WaveformError.missing(saveFile) }
 
+        // Key by canonical file path, not source tab or inode: simulation replaces
+        // the VCD on disk, and both design/testbench tabs target the same path.
+        let key = vcd.resolvingSymlinksInPath().standardizedFileURL
+        let reserved = lock.withLock { inFlight.insert(key).inserted }
+        guard reserved else { return .launchInProgress }
+        defer { lock.withLock { _ = inFlight.remove(key) } }
+
+        if let existing = lock.withLock({ viewers[key] }) {
+            let age = Self.heartbeatAge(existing)
+            // A live directly launched process or a fresh Tcl heartbeat proves
+            // that the existing viewer is still available. A handoff without
+            // any heartbeat is ambiguous: do not create a second window.
+            if existing.process.isRunning || (age.map { $0 < 5 } ?? false) ||
+                (existing.handedOff && age == nil) {
+                return try await Self.reload(existing)
+            }
+            lock.withLock { _ = viewers.removeValue(forKey: key) }
+            try? fm.removeItem(at: existing.control)
+        }
+
+        let control = try Self.makeControlDirectory()
+        var keepControl = false
+        defer { if !keepControl { try? fm.removeItem(at: control) } }
         let process = Process()
         // Use documented short options, not the invalid single-dash long "-rcfile".
         var arguments = ["-f", vcd.path]
@@ -210,11 +306,18 @@ public final class WaveformManager: @unchecked Sendable {
             arguments += ["-r", rcFile.path]
         }
 
+        arguments += ["-R", control.appendingPathComponent("reload.tcl").path, "-P", "500"]
         if exe.hasSuffix(".app") {
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            // A new instance receives these arguments; reusing an existing instance
-            // via open --args may ignore them. Never terminate an existing viewer.
-            process.arguments = ["-n", "-a", exe, "--args"] + arguments
+            // Prefer the bundle executable so we can track its actual lifetime.
+            // Some distribution launchers hand off; the Tcl heartbeat covers that.
+            if let executable = Bundle(url: URL(fileURLWithPath: exe))?.executableURL,
+               fm.isExecutableFile(atPath: executable.path) {
+                process.executableURL = executable
+                process.arguments = arguments
+            } else {
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                process.arguments = ["-n", "-a", exe, "--args"] + arguments
+            }
         } else {
             process.executableURL = URL(fileURLWithPath: exe)
             process.arguments = arguments
@@ -257,11 +360,13 @@ public final class WaveformManager: @unchecked Sendable {
                 let detail = diagnostic.isEmpty ? "No startup diagnostic was emitted." : diagnostic
                 throw WaveformError.launchFailed("\(exe) exited with status \(process.terminationStatus). \(detail)")
             }
+            lock.withLock { viewers[key] = Viewer(process: process, control: control, handedOff: true) }
+            keepControl = true
             return .handedOff
         }
-        // Keep the most recent live process for observation, without closing
-        // an existing viewer or claiming that its GUI has been displayed.
-        lock.withLock { launched = process }
+        // Retain each live viewer independently; different VCDs can coexist.
+        lock.withLock { viewers[key] = Viewer(process: process, control: control, handedOff: false) }
+        keepControl = true
         return .running
     }
 

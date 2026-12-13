@@ -1,0 +1,44 @@
+# VerilogIDE — defect and risk register
+
+Baseline: [840a338](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe). Updated 2026-12-13. No fixes performed in the planning session. P0 = potential data loss, core usability or release blocker; P1 = required correctness/quality. OPEN = needs work; VERIFY = suspected or runtime-dependent; FIXED requires a commit and regression evidence, not only a code change. Paths are relative to repository root.
+
+| ID | Priority | State | Evidence / symptom | Acceptance or linked task |
+|---|---|---|---|---|
+| BASE-101 | P0 | OPEN | Scripts/verify_samples.sh uses src/mux/mux_2.v; committed sample is src/mux/mux2.v. | BASE-04 |
+| BASE-102 | P1 | OPEN | .gitignore lacks former secret/key and local backup exclusions; avoid committing owner backups and sample history. | BASE-03 |
+| BASE-103 | P0 | VERIFY | Latest native Xcode build and actual Icarus regression runs not evidenced in this session; earlier source audit cannot establish build success. | BASE-05/06 |
+| BASE-104 | P1 | OPEN | INTEGRATION_NOTES.md may describe removed duplicate editor/backups despite duplicated editor files remaining; reconcile with actual source, not claims. | ED-01, REL-03 |
+| SCOPE-101 | P1 | OPEN | FPGA commands, panels, settings, palette and workflow remain in AppState, app menus and workspace views. | SCOPE-01/02 |
+| DOC-101 | P0 | OPEN | AppState.swift closeProject forcibly closes project tabs. Unsaved buffers can be discarded. | DOC-02 |
+| DOC-102 | P0 | OPEN | AppState.swift close Save action calls save then finish even on error; saveAll has no success contract. | DOC-01, SIM-04 |
+| DOC-103 | P0 | OPEN | Dirty buffer vs external disk edit has no reliable conflict-resolution save gate. | DOC-03 |
+| DOC-104 | P0 | VERIFY | Deferred live editor text propagation and tab view destruction can race Save/Run/tab switch. | DOC-05 |
+| DOC-105 | P0 | VERIFY | Dirty window/app quit and missing-file recovery require actual lifecycle verification. | DOC-02/04 |
+| FS-101 | P0 | VERIFY | Local watcher/rename/deletion improvements exist; verify symlinks, containment, duplicate/nested roots, collision and dirty descendants rather than assuming safe. | FS-02/03/04 |
+| FS-102 | P1 | VERIFY | File tree deep nesting, external watcher coverage, selection/expansion stability, multi-root targeting and large/binary files require tests. | FS-05/06/08 |
+| FS-103 | P1 | VERIFY | Existing file selection/terminal cwd interaction and clipboard/import operations need behavioral review. | FS-02/07 |
+| ED-101 | P0 | OPEN | WorkspaceViews.swift uses PlainTextEditor; CodeEditor.swift is a second implementation; duplicate EditorFindReplace.swift files. | ED-01/02 |
+| ED-102 | P0 | OPEN | WorkspaceViews.swift diagnostic jump searches literal backslash-n instead of actual newline; search jumps need unified routing. | ED-08 |
+| ED-103 | P1 | OPEN | Active EditorPane is recreated via .id(t.id); per-tab native undo, selection and scroll state not guaranteed. | ED-05 |
+| ED-104 | P1 | VERIFY | Line numbers, syntax rendering, highlight performance, wrap/scroll and keyboard focus must work in the actual editor; previous rendering defect needs regression. | ED-02/03/04/09/10 |
+| TERM-101 | P0 | OPEN | TerminalView.swift advertises xterm-256color but TerminalScreen handles only limited escape codes; source explicitly excludes full-screen TUI. | TERM-01/03/08 |
+| TERM-102 | P1 | OPEN | Terminal renderer replaces all attributed text each update; Unicode cell width and scrollback performance need full emulator. | TERM-04/06 |
+| TERM-103 | P0 | VERIFY | PTY partial writes, exit/reap, resize and repeated terminate paths need lifecycle verification. | TERM-02/04/05 |
+| SIM-101 | P0 | OPEN | AppState+Run.swift invokes saveAll without propagating failure to simulation preparation. | SIM-04 |
+| SIM-102 | P0 | OPEN | SimulationManager.execute resets stopRequested; cancellation before execute can be lost; ProcessRunner launch/termination race needs regression. | SIM-05 |
+| SIM-103 | P1 | VERIFY | Project switching, log/history routing, stale VCD display and result identity need run-specific isolation; local version improves previous-waveform behavior. | SIM-08, WAVE-03 |
+| SIM-104 | P1 | OPEN | Regex dependency resolver cannot represent all HDL packages/includes/constructs; compiler flags whitespace splitting and path quoting need explicit configuration. | SIM-02/03 |
+| SIM-105 | P0 | VERIFY | Existing VCD deletion before execute and run directory pruning must prove ownership and containment; local path validation is not proof of ownership. | SIM-07, CLEAN-01/03/04 |
+| WAVE-101 | P1 | VERIFY | VCD parser limits and GTKWave launch/zoom/error paths need fixture and tool verification; native timing renderer out of scope for v1. | WAVE-01/02/03 |
+| CLEAN-101 | P0 | OPEN | Simulation cleaner can delete files by extension and entire generated directory; cannot distinguish user VCD/GTKW from IDE output. | CLEAN-01/03/04 |
+| CLEAN-102 | P1 | OPEN | Toolbar cleanProjectArtifacts and FPGA cleanBuild/rebuild are different workflows. Owned .gtkwaverc/config and stale waveform refresh need coverage. | CLEAN-02/05 |
+| UI-101 | P1 | OPEN | Current source layout not yet accepted against owner's supplied dark reference; no actual runtime screenshot comparison. | UI-01..06 |
+| REL-101 | P0 | VERIFY | No current proof of complete end-to-end native interaction and installation; unit tests alone insufficient. | REL-01..06 |
+
+## Resolution protocol
+
+For each defect: reproduce (or document a source-level invariant), link task ID, write regression, implement bounded fix, record exact tests and commit, then mark FIXED only after required verification. If a risk is disproved, mark NOT REPRODUCED with evidence. Keep resolved rows/history; add new IDs for newly discovered problems. Never conceal failed tests or close a blocker merely because work moved to a later phase.
+
+## Current blockers
+
+Native AppKit UI testing and macOS Xcode builds require a Mac or macOS runner; actual GUI acceptance needs owner/local testing. Icarus and GTKWave availability must be established on the test host. No current evidence that those runtime tests have passed on baseline 840a338. Earlier review was static (and previous archive-check results are not a substitute for current build evidence). These are verification constraints, not reasons to rewrite existing functionality.

@@ -1,0 +1,98 @@
+# VerilogIDE — implementation and acceptance checklist
+
+Baseline: 840a338, 2026-12-13. Planning only. IDs are stable; do not check an item without linked evidence in [report.md](report.md). Existing code is not equivalent to verified completion. P0 = safety/release blocker; P1 = required functionality/polish. All items below are required for v1 unless owner explicitly changes scope. Phase acceptance requires every required item in that phase; mark environment-blocked items with an evidence note, not a check.
+
+## P00 — baseline and scope
+- [x] BASE-01 Owner's Mac integration commit 840a338 verified on main.
+- [ ] BASE-02 Create development/core-completion from the planning commit; record HEAD.
+- [ ] BASE-03 Restore ignore protections (secrets, keys, backups, build outputs); keep local sample history out of commits.
+- [ ] BASE-04 Correct sample mux2 path; run verification in isolated temporary copies, without modifying user samples.
+- [ ] BASE-05 Run core tests, sample verification and native Xcode Debug build; record OS, Swift/Xcode and tool versions.
+- [ ] BASE-06 Add reproducible macOS CI/build/test scripts and document actual requirements.
+- [ ] SCOPE-01 Remove FPGA-only visible toolbar, commands, menu, palette, sheets, settings, panels and shortcuts; no automatic FPGA tool discovery in v1.
+- [ ] SCOPE-02 Verify shared core functionality and preserve legacy FPGA data/code without activating FPGA workflows.
+- [ ] P00-GATE Record baseline and scope verification.
+
+## P01 — document and filesystem safety
+- [ ] DOC-01 Save/Save All return actionable results; failure does not close tab/project/window or start run (P0).
+- [ ] DOC-02 Dirty close, project close, window close and app quit offer Save/Discard/Cancel, including multiple tabs (P0).
+- [ ] DOC-03 External changes to clean docs reload; dirty docs conflict prompt with Reload/Keep or Save As; no silent overwrite (P0).
+- [ ] DOC-04 Missing/deleted file recovery and Save As preserve dirty text; encoding/newlines preserved, atomic writes.
+- [ ] DOC-05 Immediate buffer synchronization before save/run; rapid type-save/tab-switch regression.
+- [ ] FS-01 Validated file/folder creation: Verilog, SV, testbench, header, arbitrary text and nested folder; collisions and invalid names rejected.
+- [ ] FS-02 Rename, case-only rename, duplicate, move, copy/cut/paste, drag/drop and explicit external import.
+- [ ] FS-03 Trash by default; permanent delete only explicit confirmation; dirty descendants and exact path matches tested (P0).
+- [ ] FS-04 Canonical path/component checks, symlink safety, root protection, multi-root and nested-root targeting (P0).
+- [ ] FS-05 Monitor editor, terminal and Finder changes while active; coalesce watcher events and preserve sidebar expansion/selection.
+- [ ] FS-06 Lazy/deep folder tree, large directory responsiveness, hidden-file toggle, binary/large-file handling.
+- [ ] FS-07 Reveal in Finder, Open Terminal Here; ordinary file selection does not change terminal/focus.
+- [ ] FS-08 Restore recent folders/workspaces; selection/active project and documents remain consistent after file operations.
+- [ ] P01-GATE Filesystem/document tests including failed write, external conflict, rename, deletion and app close.
+
+## P02 — production editor
+- [ ] ED-01 One compiled authoritative native editor and one find engine; no duplicate symbols or dead parallel editor.
+- [ ] ED-02 Open/edit/render text correctly in actual macOS window, light/dark, resize and fullscreen.
+- [ ] ED-03 Native line-number gutter and accurate line/column status, including Unicode/CRLF.
+- [ ] ED-04 Correct Verilog/SystemVerilog syntax highlighting for comments, strings, numbers, keywords, directives and plain text fallback.
+- [ ] ED-05 Native caret, selection, clipboard, undo/redo; preserve each tab's undo/cursor/selection/scroll and document identity.
+- [ ] ED-06 Indentation, outdent, auto-indent, bracket matching, comments, line move/duplicate and keyword/module completion.
+- [ ] ED-07 Find next/previous, replace/replace all, valid undo and no stale query state.
+- [ ] ED-08 Go-to-line, file search and diagnostics jump to correct source range (including final empty line).
+- [ ] ED-09 Horizontal scrolling/wrap preference, font resizing, tabs and large-file rendering performance.
+- [ ] ED-10 Focus/shortcuts correct when switching editor, sidebar, terminal, find bar and sheets.
+- [ ] P02-GATE Actual editor UI verification + regression tests, including prior blank-editor failure.
+
+## P03 — native terminal
+- [ ] TERM-01 Evaluate native emulator (SwiftTerm candidate), license and pinned dependency; record decision.
+- [ ] TERM-02 Real configured login shell, project/file cwd, stable session identity, useful launch/exit errors.
+- [ ] TERM-03 ANSI 16/256/truecolor, cursor/erase/scroll regions, alternate screen and appropriate TERM advertisement.
+- [ ] TERM-04 UTF-8 split chunks, combining/wide characters, bracketed paste, ordered partial writes and output bounds.
+- [ ] TERM-05 Resize/SIGWINCH, Ctrl-C/Ctrl-D, job control, cleanup/reap on close/quit; no duplicate termination (P0).
+- [ ] TERM-06 Native selection/copy/paste, find, scrollback and clear; preserve scroll while reading historical output.
+- [ ] TERM-07 Multiple tabs/split panes, focused-session routing, shortcuts and independent working directories.
+- [ ] TERM-08 Verify zsh, Python REPL, git and available vim/nano/top; interactive TUI and high-volume output on macOS.
+- [ ] P03-GATE PTY/emulation regression tests and real Mac terminal acceptance.
+
+## P04 — simulation and waveforms
+- [ ] SIM-01 Locate Icarus and vvp on Apple Silicon/Intel PATH or override; graceful missing-tool guidance.
+- [ ] SIM-02 Project-scoped settings, selected/explicit TB, no TB, multiple TBs, relevant source and manual ordered file list.
+- [ ] SIM-03 Includes, packages, defines, quoted flags, paths with spaces and Verilog/SV compile modes tested.
+- [ ] SIM-04 Immutable project/run identity; save success or explicit saved-disk run policy; no run on failed save (P0).
+- [ ] SIM-05 Stop during indexing/planning/compile/run, timeout, launch failure and rapid rerun; no stale callbacks (P0).
+- [ ] SIM-06 Bounded live output and diagnostics with correct source location; distinguish compile/runtime/assertion outcomes.
+- [ ] SIM-07 Testbench generation and wrapper never modify existing source; output paths safe, isolated and recorded.
+- [ ] SIM-08 Project switch mid-run cannot redirect log/history/results; generated tree refresh reliable.
+- [ ] WAVE-01 Validate VCD, handle missing/invalid/time-zero/large headers, signal metadata and ordering.
+- [ ] WAVE-02 Reliable GTKWave launch/save config and zoom, optional dependency; helpful manual open if absent.
+- [ ] WAVE-03 Old waveform distinct from current run; no stale success after fail, stop or clean.
+- [ ] P04-GATE Actual Icarus regression scenarios (valid, invalid, missing/multiple TB, wrapper, timeout, stop, spaces, SV).
+
+## P05 — generated artifact cleanup
+- [ ] CLEAN-01 Manifest or proven owned run directory for every generated artifact; safe bounded retention.
+- [ ] CLEAN-02 Clean toolbar/menu/palette share one service; no FPGA behavior; preview/count/confirmation where appropriate.
+- [ ] CLEAN-03 Preserve source, headers, README, user VCD/GTKW, unknown a.out, unknown directories, git and external paths (P0).
+- [ ] CLEAN-04 Symlink/path traversal tests, active-run lock, partial failure reporting and idempotent cleanup (P0).
+- [ ] CLEAN-05 Remove only owned simulation binaries, VCD, wrapper, GTKWave config and temp files; update explorer and waveform state.
+- [ ] P05-GATE Ownership and destructive regression tests on temp fixtures; no user files harmed.
+
+## P06 — owner-approved UI
+- [ ] UI-01 Native traffic lights, compact title/toolbar with Run, Stop, Waveform, Clean; real button states and actions.
+- [ ] UI-02 Full-height EXPLORER sidebar with approximately 26% reference width, hierarchy, muted blue selection and resizable width.
+- [ ] UI-03 Active editor tabs with blue top accent; native monospaced code, line gutter and reference dark palette.
+- [ ] UI-04 Right-only resizable bottom panel, Terminal/Problems/Simulation/Signals in exact visible order and blue active underline.
+- [ ] UI-05 Near-black terminal, real prompt/output, native selection; full-width status bar with live Ready/error/busy and Ln/Col/encoding/language.
+- [ ] UI-06 Actual screenshots at reference-like 1280×820, minimum 960×600, Retina, resize, fullscreen, light/dark; owner visual acceptance.
+- [ ] INT-01 Menu/shortcut/focus integration; accessibility labels, keyboard navigation, readable contrast.
+- [ ] INT-02 End-to-end create/edit/save/run/diagnose/waveform/terminal/clean/reopen and workspace restoration.
+- [ ] P06-GATE Owner reference and integrated workflow verified.
+
+## P07 — release
+- [ ] REL-01 Core suite passes on macOS; sample script and real simulation integration tests pass.
+- [ ] REL-02 Xcode Debug and Release builds pass; native UI acceptance evidence recorded at tested SHA.
+- [ ] REL-03 Clean install/update, first launch, missing tools, permissions, quit/relaunch and recovery tested; README updated.
+- [ ] REL-04 All P0/P1 defects closed with evidence or owner-approved non-blocking exceptions; no data-loss exception.
+- [ ] REL-05 Review source diff, dependencies/licenses and distribution/signing requirements; no local artifacts/secrets.
+- [ ] REL-06 Owner approves actual app and screenshots; reviewed merge and v1.0.0 tag after approval only.
+- [ ] P07-GATE Release complete and final report published.
+
+Next implementation task: BASE-02, then BASE-03/04. Do not check later gates without evidence.

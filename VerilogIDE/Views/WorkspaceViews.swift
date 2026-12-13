@@ -34,12 +34,14 @@ struct StatusBar: View {
     var body: some View {
         HStack(spacing: 8) {
             if app.isBusy { ProgressView().controlSize(.small) }
-            Text(app.statusText).lineLimit(1)
-            Spacer()
-            if let tab = app.activeTab { EditorStatus(tab: tab) }
+            Text(app.statusText).lineLimit(1).truncationMode(.tail).help(app.statusText)
+            Spacer(minLength: 8)
+            if let tab = app.activeTab { EditorStatus(tab: tab).fixedSize(horizontal: true, vertical: false) }
             if app.errorCount > 0 { Label("\(app.errorCount)", systemImage: "xmark.octagon.fill").foregroundStyle(.red) }
         }
-        .font(.caption).padding(.horizontal, 12).padding(.vertical, 4)
+        .font(.caption).padding(.horizontal, 12)
+        .frame(height: 24)
+        .frame(maxWidth: .infinity)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
     }
@@ -455,19 +457,62 @@ struct WelcomeView: View {
 }
 
 // MARK: Bottom panel
+/// Shared compact header. Long paths, labels and many terminal groups
+/// scroll horizontally rather than expanding the workspace or hiding actions.
+struct PanelToolbar<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        GeometryReader { geometry in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8, content: content)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minWidth: max(0, geometry.size.width - 20), alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
+            }
+        }
+        .frame(height: 32)
+        .background(.bar)
+    }
+}
+
+private struct PanelEmptyState: View {
+    let title: String
+    let icon: String
+    let description: String
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 5) {
+                Image(systemName: icon).font(.title2).foregroundStyle(.secondary)
+                Text(title).font(.callout.weight(.medium))
+                Text(description).font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 struct BottomPanel: View {
     @EnvironmentObject var app: AppState
     var body: some View {
         VStack(spacing: 0) {
-            Divider()
             HStack(spacing: 2) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 2) {
                         ForEach(BottomTab.workspaceTabs) { t in
                             Button { app.bottomTab = t } label: {
                                 HStack(spacing: 4) { Image(systemName: t.icon); Text(t == .problems && !app.diagnostics.isEmpty ? "Problems (\(app.diagnostics.count))" : t.title) }
-                                    .font(.caption).padding(.horizontal, 8).padding(.vertical, 4)
-                                    .background(app.bottomTab == t ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                                    .font(.caption).lineLimit(1).padding(.horizontal, 8)
+                                    .frame(height: 30)
+                                    .foregroundStyle(app.bottomTab == t ? Color.accentColor : Color.secondary)
+                                    .overlay(alignment: .bottom) {
+                                        if app.bottomTab == t { Rectangle().fill(Color.accentColor).frame(height: 2) }
+                                    }
                             }.buttonStyle(.plain)
                         }
                     }
@@ -477,13 +522,18 @@ struct BottomPanel: View {
                     Button("Simulation History") { app.bottomTab = .history }
                     Button("Find in Files") { app.bottomTab = .search }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    HStack(spacing: 4) {
+                        if [.output, .history, .search].contains(app.bottomTab) {
+                            Text(app.bottomTab.title).font(.caption).lineLimit(1)
+                        }
+                        Image(systemName: "ellipsis.circle")
+                    }
                 }.menuStyle(.borderlessButton).fixedSize()
                 .help("More panels")
                 Button { app.clearCurrentBottomTab() } label: { Image(systemName: "eraser") }
                     .buttonStyle(.borderless).help("Clear current tab: \(app.bottomTab.title)")
                 Button { app.showBottomPanel = false } label: { Image(systemName: "chevron.down") }.buttonStyle(.borderless).help("Collapse panel")
-            }.padding(.horizontal, 8).padding(.vertical, 3)
+            }.padding(.horizontal, 8).frame(height: 32).background(.bar)
             Divider()
             Group {
                 switch app.bottomTab {
@@ -499,7 +549,11 @@ struct BottomPanel: View {
                 case .search: SearchPanel()
                 }
             }
-        }.background(Color(nsColor: .textBackgroundColor))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .clipped()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(nsColor: .textBackgroundColor))
     }
 }
 
@@ -509,11 +563,11 @@ struct ClearableLogPanel: View {
     let title: String
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
+            PanelToolbar {
                 Text(title).font(.callout.weight(.semibold))
                 Spacer()
                 Button("Clear") { app.clearLog(channel) }.controlSize(.small).disabled((app.logs[channel] ?? []).isEmpty)
-            }.padding(.horizontal, 10).padding(.vertical, 5)
+            }
             Divider()
             LogView(lines: app.logs[channel] ?? [])
         }
@@ -530,9 +584,12 @@ struct LogView: View {
                         Text(l.text).font(.system(.caption, design: .monospaced)).foregroundStyle(color(l.kind)).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading).id(l.id)
                     }
+                    Color.clear.frame(height: 1).id("log-bottom")
                 }.padding(8)
             }
-            .onChange(of: lines.count) { _, _ in if let last = lines.last { proxy.scrollTo(last.id, anchor: .bottom) } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onAppear { proxy.scrollTo("log-bottom", anchor: .bottom) }
+            .onChange(of: lines.last?.id) { _, _ in proxy.scrollTo("log-bottom", anchor: .bottom) }
         }
     }
     func color(_ k: LogLine.Kind) -> Color {
@@ -544,14 +601,14 @@ struct ProblemsPanel: View {
     @EnvironmentObject var app: AppState
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
+            PanelToolbar {
                 Text("\(app.diagnostics.count) issue(s)").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Clear") { app.diagnostics.removeAll() }.disabled(app.diagnostics.isEmpty).controlSize(.small)
-            }.padding(.horizontal, 10).padding(.vertical, 5)
+            }
             Divider()
             if app.diagnostics.isEmpty {
-                ContentUnavailableView("No Problems", systemImage: "checkmark.circle", description: Text("Build and simulation diagnostics will appear here."))
+                PanelEmptyState(title: "No Problems", icon: "checkmark.circle", description: "Build and simulation diagnostics will appear here.")
             } else {
                 List(app.diagnostics) { d in
                     HStack(alignment: .top) {
@@ -574,7 +631,7 @@ struct SimulationPanel: View {
     @EnvironmentObject var app: AppState
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
+            PanelToolbar {
                 Image(systemName: app.isBusy && app.busyLabel == "Simulating" ? "hourglass" : "checkmark.circle").foregroundStyle(.secondary)
                 Text(app.statusText).font(.callout)
                 Spacer()
@@ -597,7 +654,7 @@ struct SimulationPanel: View {
                 }
                 .controlSize(.small)
                 .disabled((app.logs[.sim] ?? []).isEmpty)
-            }.padding(.horizontal, 10).padding(.vertical, 5)
+            }
             Divider()
             LogView(lines: app.logs[.sim] ?? [])
         }
@@ -633,18 +690,16 @@ struct SignalsPanel: View {
     var body: some View {
         if app.lastVCD != nil {
             VStack(spacing: 0) {
-                HStack(spacing: 8) {
+                PanelToolbar {
                     Text("Signal order").font(.callout.weight(.semibold))
-                    Text("Clock → Reset → Control → Inputs → Outputs").font(.caption).foregroundStyle(.secondary)
+                        .help("Clock → Reset → Control → Inputs → Outputs")
                     Spacer()
                     Button(editingOrder ? "Done" : "Reorder") { editingOrder.toggle() }.controlSize(.small)
                     Button("All") { app.selectedSignals = Set(ordered.map(\.id)) }.controlSize(.small)
                     Button("None") { app.selectedSignals = [] }.controlSize(.small)
                     Button("Clear") { app.selectedSignals = []; app.lastVCD = nil; app.signalOrder = [] }.controlSize(.small)
                     Button("Open") { app.openWaveform() }.controlSize(.small).buttonStyle(.borderedProminent)
-                }.padding(8)
-                Text("Only selected signals are written to GTKWave. Drag rows while Reorder is active to customize their order.")
-                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.bottom, 5).frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Divider()
                 List {
                     ForEach(Array(ordered.enumerated()), id: \.element.id) { index, signal in
@@ -679,7 +734,11 @@ struct SignalsPanel: View {
                 .listStyle(.plain)
             }
         } else {
-            ContentUnavailableView("No Waveform Signals", systemImage: "waveform", description: Text("Run a simulation to inspect the testbench signals."))
+            VStack(spacing: 0) {
+                PanelToolbar { Text("Signal order").font(.callout.weight(.semibold)); Spacer() }
+                Divider()
+                PanelEmptyState(title: "No Waveform Signals", icon: "waveform", description: "Run a simulation to inspect the testbench signals.")
+            }
         }
     }
 }
@@ -795,14 +854,14 @@ struct HistoryPanel: View {
     @EnvironmentObject var app: AppState
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
+            PanelToolbar {
                 Text("Simulation history").font(.callout.weight(.semibold))
                 Spacer()
                 Button("Clear") { app.clearHistory() }.controlSize(.small).disabled(app.history.isEmpty || app.isBusy)
-            }.padding(.horizontal, 10).padding(.vertical, 5)
+            }
             Divider()
             if app.history.isEmpty {
-                ContentUnavailableView("No History", systemImage: "clock.arrow.circlepath", description: Text("Simulation runs will be recorded here."))
+                PanelEmptyState(title: "No History", icon: "clock.arrow.circlepath", description: "Simulation runs will be recorded here.")
             } else {
                 List(app.history) { r in
                     HStack { Image(systemName: r.success ? "checkmark.circle.fill" : "xmark.circle.fill").foregroundStyle(r.success ? .green : .red)
@@ -820,7 +879,10 @@ struct SearchPanel: View {
     @State private var query = ""
     var body: some View {
         VStack(spacing: 0) {
-            TextField("Find in files", text: $query).textFieldStyle(.roundedBorder).padding(8).onSubmit { app.searchProject(query) }
+            HStack(spacing: 8) {
+                TextField("Find in files", text: $query).textFieldStyle(.roundedBorder).onSubmit { app.searchProject(query) }
+                Button("Find") { app.searchProject(query) }.controlSize(.small)
+            }.padding(.horizontal, 10).frame(height: 32).background(.bar)
             Divider()
             List(app.searchResults) { h in
                 VStack(alignment: .leading) { Text(h.text).font(.system(.callout, design: .monospaced)).lineLimit(1)

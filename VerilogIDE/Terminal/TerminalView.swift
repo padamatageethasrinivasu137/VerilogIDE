@@ -451,7 +451,7 @@ struct TerminalPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
+            PanelToolbar {
                 ForEach(manager.groups) { group in
                     HStack(spacing: 4) {
                         Image(systemName: "terminal").font(.caption)
@@ -490,8 +490,6 @@ struct TerminalPanel: View {
                 } label: { Image(systemName: "rectangle.split.2x1") }.help("Split Terminal (⌘D)")
             }
             .buttonStyle(.borderless)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
             Divider()
             if let group = manager.groups.first(where: { $0.id == manager.activeGroup }) {
                 HStack(spacing: 1) {
@@ -503,6 +501,8 @@ struct TerminalPanel: View {
                             wantsFocus: manager.focusedSessionID == session.id
                         )
                         .id(session.id)
+                        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
                         .overlay(alignment: .bottomLeading) {
                             if session.exited || session.lastError != nil {
                                 Text(session.lastError ?? "Shell exited")
@@ -513,8 +513,13 @@ struct TerminalPanel: View {
                     }
                 }
             } else {
-                SwiftUI.Color.clear
+                VStack(spacing: 8) {
+                    Text("No terminal session").font(.callout).foregroundStyle(.secondary)
+                    Button("New Terminal") { app.showTerminal(new: true) }.controlSize(.small)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

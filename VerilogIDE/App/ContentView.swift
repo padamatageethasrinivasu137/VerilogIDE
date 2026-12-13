@@ -9,11 +9,7 @@ struct ContentView: View {
         NavigationSplitView(columnVisibility: $app.columnVisibility) {
             SidebarView().navigationSplitViewColumnWidth(min: 210, ideal: 260, max: 420)
         } detail: {
-            VSplitView {
-                EditorArea().frame(minHeight: 220)
-                if app.showBottomPanel { BottomPanel().frame(minHeight: 140, idealHeight: 300) }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) { StatusBar() }
+            WorkspaceDetail()
         }
         .navigationTitle(app.windowTitle)
         .toolbar { MainToolbar() }
@@ -23,6 +19,70 @@ struct ContentView: View {
             ForEach(a.actions) { act in Button(act.title, role: act.role) { act.handler() } }
         } message: { Text($0.message) }
         .overlay(alignment: .top) { if app.showPalette { CommandPalette().padding(.top, 60) } }
+    }
+}
+
+/// A single size owner for all bottom tabs. Neither an intrinsic content
+/// size nor an empty state may renegotiate the divider position.
+private struct WorkspaceDetail: View {
+    @EnvironmentObject var app: AppState
+    @AppStorage("workspace.bottomPanelHeight") private var preferredHeight = WorkspacePanelLayout.defaultPanelHeight
+    @GestureState private var dragOffset: CGFloat = 0
+    @State private var hoveringDivider = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            GeometryReader { geometry in
+                let resting = WorkspacePanelLayout(availableHeight: Double(geometry.size.height),
+                    preferredPanelHeight: preferredHeight, isVisible: app.showBottomPanel)
+                let layout = WorkspacePanelLayout(availableHeight: Double(geometry.size.height),
+                    preferredPanelHeight: resting.panelHeight - Double(dragOffset), isVisible: app.showBottomPanel)
+                VStack(spacing: 0) {
+                    EditorArea()
+                        .frame(width: geometry.size.width, height: CGFloat(layout.editorHeight))
+                        .clipped()
+                    if app.showBottomPanel {
+                        Rectangle()
+                            .fill(Color(nsColor: .separatorColor))
+                            .frame(height: 1)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: CGFloat(layout.handleHeight))
+                            .background(hoveringDivider ? Color.accentColor.opacity(0.18) : Color(nsColor: .textBackgroundColor))
+                            .contentShape(Rectangle())
+                            .onHover { hoveringDivider = $0 }
+                            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("workspace-panel-resize"))
+                                .updating($dragOffset) { value, state, _ in state = value.translation.height }
+                                .onEnded { value in
+                                    preferredHeight = WorkspacePanelLayout(availableHeight: Double(geometry.size.height),
+                                        preferredPanelHeight: resting.panelHeight - Double(value.translation.height),
+                                        isVisible: true).panelHeight
+                                })
+                            .onTapGesture(count: 2) { preferredHeight = WorkspacePanelLayout.defaultPanelHeight }
+                            .help("Drag to resize the bottom panel. Double-click to reset.")
+                            .accessibilityLabel("Bottom panel height")
+                            .accessibilityValue("\(Int(layout.panelHeight)) points")
+                            .accessibilityAdjustableAction { direction in
+                                let delta: Double
+                                switch direction {
+                                case .increment: delta = 24
+                                case .decrement: delta = -24
+                                @unknown default: return
+                                }
+                                preferredHeight = WorkspacePanelLayout(availableHeight: Double(geometry.size.height),
+                                    preferredPanelHeight: resting.panelHeight + delta, isVisible: true).panelHeight
+                            }
+                        BottomPanel()
+                            .frame(width: geometry.size.width, height: CGFloat(layout.panelHeight))
+                            .clipped()
+                    }
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+                .coordinateSpace(name: "workspace-panel-resize")
+            }
+            // Normal layout sibling, not an inset/overlay on an AppKit view.
+            StatusBar()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

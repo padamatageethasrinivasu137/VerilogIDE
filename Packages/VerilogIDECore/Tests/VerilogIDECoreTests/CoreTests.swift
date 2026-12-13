@@ -305,4 +305,26 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(EditorLineMap("x\ry").starts, [0, 2])
         XCTAssertEqual(EditorLineMap("").range(forLine: 100), NSRange(location: 0, length: 0))
     }
+    func testWorkspacePanelLayoutSharesHeightAndRespectsBounds() {
+        let initial = WorkspacePanelLayout(availableHeight: 700, preferredPanelHeight: 280, isVisible: true)
+        XCTAssertEqual(initial.panelHeight, 280)
+        XCTAssertEqual(initial.editorHeight, 412)
+        XCTAssertEqual(initial.handleHeight, 8)
+        let resized = WorkspacePanelLayout(availableHeight: 440, preferredPanelHeight: 280, isVisible: true)
+        XCTAssertEqual(resized.editorHeight, 220)
+        XCTAssertEqual(resized.panelHeight, 212)
+        XCTAssertEqual(WorkspacePanelLayout(availableHeight: 700, preferredPanelHeight: 280, isVisible: true), initial)
+        let collapsed = WorkspacePanelLayout(availableHeight: 700, preferredPanelHeight: 280, isVisible: false)
+        XCTAssertEqual(collapsed.editorHeight, 700)
+        XCTAssertEqual(collapsed.panelHeight, 0)
+        XCTAssertEqual(collapsed.handleHeight, 0)
+        for height in [0.0, 4, 80, 250, 400, 600, 1400] {
+            for preference in [-100.0, 0, 280, 9000, .infinity, .nan] {
+                let layout = WorkspacePanelLayout(availableHeight: height, preferredPanelHeight: preference, isVisible: true)
+                XCTAssertGreaterThanOrEqual(layout.editorHeight, 0)
+                XCTAssertGreaterThanOrEqual(layout.panelHeight, 0)
+                XCTAssertEqual(layout.editorHeight + layout.panelHeight + layout.handleHeight, height, accuracy: 0.001)
+            }
+        }
+    }
 }

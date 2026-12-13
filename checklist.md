@@ -83,7 +83,7 @@ Baseline: 840a338, 2026-12-13. P00 manual acceptance pending; P01 implementation
 - [ ] UI-01 Native traffic lights, compact title/toolbar with Run, Stop, Waveform, Clean; real button states and actions.
 - [ ] UI-02 Full-height EXPLORER sidebar with approximately 26% reference width, hierarchy, muted blue selection and resizable width.
 - [ ] UI-03 Active editor tabs with blue top accent; native monospaced code, line gutter and reference dark palette.
-- [ ] UI-04 Right-only resizable bottom panel, Terminal/Problems/Simulation/Signals in exact visible order and blue active underline.
+- [ ] UI-04 Shared persisted panel height, bounded drag layout, fixed-height tab/action headers and blue active underline implemented; owner tab-switch/resize acceptance pending.
 - [ ] UI-05 Near-black terminal, real prompt/output, native selection; full-width status bar with live Ready/error/busy and Ln/Col/encoding/language.
 - [ ] UI-06 Actual screenshots at reference-like 1280×820, minimum 960×600, Retina, resize, fullscreen, light/dark; owner visual acceptance.
 - [ ] INT-01 Menu/shortcut/focus integration; accessibility labels, keyboard navigation, readable contrast.
@@ -104,3 +104,5 @@ Next: verify BASE-04/05/06 and SCOPE-01/02 on macOS; P00 remains open. Do not ch
 - [ ] ED-12 Independent AppKit gutter E09/E10 owner screenshots confirm visible code + line numbers, new lines and initial syntax colors. Shared implementation promoted to production; production scroll/edit/wrap/resize, live highlighting and tab tests pending.
 
 - [ ] TERM-09 SwiftTerm delegate concurrency compatibility: explicit nonisolated witnesses, main-actor value-only bridge; focused Swift 6 probe passed, native warning and terminal behavior retest pending.
+
+- [ ] UI-07 Status bar separate from panel viewport; final simulation log row visible; verify narrow/wide windows, collapse/reopen, all seven panel tabs and terminal pane resize.

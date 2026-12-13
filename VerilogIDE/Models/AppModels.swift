@@ -43,12 +43,12 @@ struct DesignSourceCandidate: Identifiable, Hashable, Sendable {
 
 enum AppSheet: Identifiable {
     case newSimProject, newFPGAProject, fpgaSettings, pinPlanner, toolchain, noTestbench, programConfirm
-    case testbenchChooser([TestbenchCandidate]), designSourceChooser([DesignSourceCandidate]), dumpMissing(String), prompt(PromptRequest)
+    case testbenchChooser([TestbenchCandidate]), designSourceChooser([DesignSourceCandidate]), dumpMissing(String, URL, DesignSourceCandidate?), prompt(PromptRequest)
     var id: String {
         switch self {
         case .newSimProject: return "newSim"; case .newFPGAProject: return "newFPGA"; case .fpgaSettings: return "fpgaSettings"
         case .pinPlanner: return "pins"; case .toolchain: return "tools"; case .noTestbench: return "noTB"; case .programConfirm: return "program"
-        case .testbenchChooser: return "chooseTB"; case .designSourceChooser: return "chooseDesignSource"; case .dumpMissing(let n): return "dump-\(n)"; case .prompt(let p): return "prompt-\(p.id)"
+        case .testbenchChooser: return "chooseTB"; case .designSourceChooser: return "chooseDesignSource"; case .dumpMissing(let n, _, _): return "dump-\(n)"; case .prompt(let p): return "prompt-\(p.id)"
         }
     }
 }

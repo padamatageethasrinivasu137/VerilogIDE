@@ -10,11 +10,11 @@ public struct TestbenchCandidate: Identifiable, Hashable, Sendable {
 public enum TestbenchDetector {
     public static func fileNameLooksLikeTestbench(_ fileName: String) -> Bool {
         let n = ((fileName as NSString).deletingPathExtension).lowercased()
-        return n.hasSuffix("_tb") || n.hasSuffix("_test") || n.hasPrefix("tb_") || n.hasPrefix("test_") || n.hasSuffix("_testbench") || n == "tb"
+        return n.hasSuffix("_tb") || n.hasSuffix("_test") || n.hasPrefix("tb_") || n.hasPrefix("test_") || n.hasSuffix("testbench") || n.hasPrefix("testbench_") || n == "tb" || n == "testbench"
     }
 
-    /// Scores modules by content, not only by name: a module is a candidate if it is port-less, has `initial`
-    /// blocks and instantiates project modules, or if its file name follows testbench conventions and it has `initial`.
+    /// Identify portless simulation tops using stimulus, simulation system tasks,
+    /// instantiation edges and conventional testbench names; names alone are insufficient.
     public static func candidates(in index: SourceIndex) -> [TestbenchCandidate] {
         var out: [TestbenchCandidate] = []
         for (_, f) in index.files where SourceIndex.compileExtensions.contains(f.url.pathExtension.lowercased()) {
@@ -28,8 +28,9 @@ public enum TestbenchDetector {
                 if m.hasDumpfile { score += 1; reasons.append("calls $dumpfile") }
                 if m.hasDumpvars { score += 1; reasons.append("calls $dumpvars") }
                 if m.hasFinish { score += 1; reasons.append("calls $finish") }
-                let contentMatch = m.hasInitial && !m.instantiated.isEmpty && m.ports.isEmpty
-                let nameBased = nameMatch && m.hasInitial
+                let simulationCalls = m.hasDumpfile || m.hasDumpvars || m.hasFinish
+                let contentMatch = m.ports.isEmpty && m.hasInitial && (!m.instantiated.isEmpty || simulationCalls)
+                let nameBased = nameMatch && m.ports.isEmpty && (m.hasInitial || simulationCalls)
                 if contentMatch || nameBased { out.append(TestbenchCandidate(module: m, score: score, reasons: reasons)) }
             }
         }

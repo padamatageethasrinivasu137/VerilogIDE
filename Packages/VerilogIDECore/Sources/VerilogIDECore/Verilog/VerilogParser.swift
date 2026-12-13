@@ -197,6 +197,56 @@ public struct SourceIndex: Sendable {
 
     public init(root: URL) { self.root = root }
 
+    /// Resolve an HDL project without indexing unrelated sibling projects. With no
+    /// opened workspace, only infer a parent from a conventional source/test layout.
+    public static func projectRoot(for url: URL, workspaceRoots: [URL]) -> URL {
+        let fm = FileManager.default
+        let file = url.standardizedFileURL
+        var directory: ObjCBool = false
+        let start = fm.fileExists(atPath: file.path, isDirectory: &directory) && directory.boolValue
+            ? file : file.deletingLastPathComponent()
+        func contains(_ root: URL, _ child: URL) -> Bool {
+            child.path == root.path || child.path.hasPrefix(root.path == "/" ? "/" : root.path + "/")
+        }
+        let boundary = workspaceRoots.map(\.standardizedFileURL)
+            .filter { contains($0, file) }.max { $0.pathComponents.count < $1.pathComponents.count }
+        let sources: Set<String> = ["src", "rtl", "hdl", "design", "source", "sources"]
+        let tests: Set<String> = ["testbench", "testbenches", "tb", "test", "tests", "bench", "benches"]
+        func normalized(_ name: String) -> String {
+            name.lowercased().filter { $0.isLetter || $0.isNumber }
+        }
+        var current = start
+        for _ in 0..<32 {
+            if let boundary, !contains(boundary, current) { break }
+            if current.path == "/" || current.path == NSHomeDirectory() { break }
+            let dirs = (try? fm.contentsOfDirectory(at: current, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+            let children = dirs.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+            let hasSources = children.contains { sources.contains(normalized($0.lastPathComponent)) }
+            let hasTests = children.contains { tests.contains(normalized($0.lastPathComponent)) }
+            // Without a workspace, require the opened file to belong to one of
+            // the conventional directories, not merely to some distant ancestor.
+            let belongs = children.contains { (sources.contains(normalized($0.lastPathComponent)) || tests.contains(normalized($0.lastPathComponent))) && contains($0, file) }
+            if hasSources && hasTests && (boundary != nil || belongs) { return current }
+            if current == boundary { break }
+            let parent = current.deletingLastPathComponent()
+            if parent.path == current.path { break }
+            current = parent
+        }
+        return boundary ?? start
+    }
+
+    /// True for a direct or transitive instantiation, not merely a filename match.
+    public func instantiates(_ target: String, from module: VerilogModule) -> Bool {
+        var visited: Set<String> = [module.name]
+        var pending = module.instantiated
+        while let name = pending.popLast() {
+            if name == target { return true }
+            guard visited.insert(name).inserted else { continue }
+            pending += modules[name]?.flatMap(\.instantiated) ?? []
+        }
+        return false
+    }
+
     public static func build(root: URL) -> SourceIndex {
         var idx = SourceIndex(root: root)
         let skip: Set<String> = ["build", "simulation", ".fpga", ".git", "node_modules", "reports", ".build", "DerivedData"]

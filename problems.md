@@ -48,3 +48,9 @@ Native AppKit UI testing and macOS Xcode builds require a Mac or macOS runner; a
 Sample path corrected and sample execution isolated in temporary copies; ignore protections restored. FPGA toolbar/menu/palette routes, visible FPGA panels and automatic FPGA settings/report loading are excluded; legacy sources remain. Simulation tool discovery limited to Icarus, vvp, GTKWave and Homebrew. Cleanup is blocked when busy and rejects a build path resolving to the root; ownership safety remains open (do not use Clean on important projects yet). Scope and sample runtime gates remain pending macOS verification.
 
 P00 verification addendum: all six Swift changes at 85acf50 passed syntax parsing and both shell scripts passed syntax checks with matching blob hashes. Mock tool sample isolation passed 6/6; real simulator/native build and history-filter regression remain pending. macOS CI workflow published at 60085aa. No full phase acceptance yet.
+
+## Owner-reported P00 simulation blocker
+
+| ID | Priority | State | Evidence / symptom | Acceptance |
+|---|---|---|---|---|
+| SIM-106 | P0 | VERIFY | Owner reports testbench not detected and simulation cannot run. Source-level defects: direct-open source root misses sibling tests; exact conventional folder names only; immediate DUT matching rejects indirect instances and standalone testbenches; missing-waveform continuation lost exact selection. Hotfix added bounded project discovery, transitive matching, explicit chooser, standalone support and continuation context. Focused Linux Swift harness passed; exact owner project and native runtime remain unverified. | SIM-02, P00 Mac acceptance |

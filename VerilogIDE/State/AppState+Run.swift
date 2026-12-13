@@ -116,6 +116,15 @@ extension AppState {
             }
 
             let allTestbenches = TestbenchDetector.candidates(in: index)
+            clearLog(.sim)
+            log(.sim, LogLine("Indexed \(index.files.count) HDL files and \(allTestbenches.count) testbench candidate(s) in \(root.path)", .info))
+            if allTestbenches.isEmpty {
+                statusText = "No testbench detected"
+                bottomTab = .simulation; showBottomPanel = true
+                log(.sim, LogLine("No testbench was detected in the indexed project. Open the enclosing project folder if your testbench lives elsewhere.", .error))
+                sheet = .noTestbench
+                return
+            }
             let activeTestbenches = allTestbenches.filter {
                 $0.module.file.standardizedFileURL == activeFile
             }
@@ -152,15 +161,8 @@ extension AppState {
                     })
                 }
 
-                guard !definitions.isEmpty else {
-                    statusText = "Ready"
-                    showError(
-                        "Design source not found",
-                        "The testbench '\(selectedTB.name)' instantiates no project design module with a matching source definition."
-                    )
-                    return
-                }
-
+                // A standalone testbench can run without a project DUT. Unknown
+                // module references are reported by Icarus, not blocked by heuristics.
                 if let designSource {
                     guard designSource.testbench.name == selectedTB.name,
                           designSource.testbench.file.standardizedFileURL == selectedTB.file.standardizedFileURL,
@@ -175,13 +177,15 @@ extension AppState {
                     selectedDUT = match.1
                 } else if definitions.count == 1 {
                     selectedDUT = definitions[0].1
-                } else {
+                } else if definitions.count > 1 {
                     let choices = definitions.map {
                         DesignSourceCandidate(testbench: selectedTB, module: $0.1)
                     }
                     statusText = "Ready"
                     sheet = .designSourceChooser(choices)
                     return
+                } else {
+                    selectedDUT = nil
                 }
             } else {
                 // The active file is a design source: find testbenches that instantiate it.
@@ -199,18 +203,21 @@ extension AppState {
                     return
                 }
 
-                let matching = allTestbenches.filter {
-                    !designNames.isDisjoint(with: $0.module.instantiated)
+                let matching = allTestbenches.filter { candidate in
+                    designNames.contains { index.instantiates($0, from: candidate.module) }
                 }
+                // If heuristic matching cannot link a DUT, let the user explicitly
+                // select a discovered testbench instead of silently choosing one.
+                let selectable = matching.isEmpty ? allTestbenches : matching
 
                 let chosenCandidate: TestbenchCandidate
                 if let choice {
-                    guard let found = matching.first(where: {
+                    guard let found = selectable.first(where: {
                         $0.module.name == choice &&
                         (testbenchFile == nil || $0.module.file.standardizedFileURL == testbenchFile!.standardizedFileURL)
                     }) else {
                         statusText = "Ready"
-                        showError("Testbench does not match active design", "The selected testbench does not instantiate a module declared in \(activeFile.lastPathComponent).")
+                        showError("Testbench selection unavailable", "The selected testbench could not be resolved in the current project. Reopen the chooser.")
                         return
                     }
                     chosenCandidate = found
@@ -221,28 +228,21 @@ extension AppState {
                     sheet = .testbenchChooser(matching)
                     return
                 } else {
-                    statusText = "Ready"
-                    showError(
-                        "No matching testbench found",
-                        "No detected testbench instantiates a module declared in \(activeFile.lastPathComponent). Create a testbench for the active design or open the correct file."
-                    )
+                    statusText = "Choose a testbench"
+                    bottomTab = .simulation; showBottomPanel = true
+                    log(.sim, LogLine("No automatic match for \(activeFile.lastPathComponent). Choose a testbench explicitly; it may target another design.", .info))
+                    sheet = .testbenchChooser(selectable)
                     return
                 }
                 selectedTB = chosenCandidate.module
                 // The active design file is the authoritative definition for this run.
                 selectedDUT = activeDesignModules.first(where: {
-                    selectedTB.instantiated.contains($0.name)
+                    index.instantiates($0.name, from: selectedTB)
                 })
             }
 
-            guard let dut = selectedDUT else {
-                statusText = "Ready"
-                showError("Could not resolve design module", "The testbench's design module could not be resolved to a source file.")
-                return
-            }
-
             var simulationIndex = index
-            let exactSelections = [selectedTB, dut]
+            let exactSelections = [selectedTB] + (selectedDUT.map { [$0] } ?? [])
             for key in Array(simulationIndex.files.keys) {
                 guard var file = simulationIndex.files[key] else { continue }
                 file.modules.removeAll { module in
@@ -265,7 +265,9 @@ extension AppState {
                 switch e {
                 case .noTestbench: sheet = .noTestbench
                 case .multipleTestbenches(let c): sheet = .testbenchChooser(c)
-                case .waveformDumpMissing(let n): sheet = .dumpMissing(n)
+                case .waveformDumpMissing(let n):
+                    let selectedDesign = selectedDUT.map { DesignSourceCandidate(testbench: selectedTB, module: $0) }
+                    sheet = .dumpMissing(n, selectedTB.file, selectedDesign)
                 default: showError("Cannot run simulation", e.localizedDescription)
                 }
             } catch {

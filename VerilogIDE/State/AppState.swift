@@ -87,37 +87,7 @@ final class AppState: ObservableObject {
     }
 
     func simulationProjectRoot(for fileURL: URL) -> URL {
-        let file = fileURL.standardizedFileURL
-        var isDirectory: ObjCBool = false
-        let isExistingDirectory = FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory) && isDirectory.boolValue
-        let searchStart = isExistingDirectory ? file : file.deletingLastPathComponent()
-        let workspace = activeProjectRoot?.standardizedFileURL
-        let filePath = file.path
-        let workspaceContainsFile = workspace.map { filePath == $0.path || filePath.hasPrefix($0.path + "/") } ?? false
-        let boundary = workspaceContainsFile ? workspace! : searchStart
-
-        let sourceFolders = ["src", "rtl", "hdl", "design", "sources"]
-        let testFolders = ["testbench", "testbenches", "tb", "tests"]
-        func hasDirectory(_ name: String, in directory: URL) -> Bool {
-            var isDirectory: ObjCBool = false
-            return FileManager.default.fileExists(
-                atPath: directory.appendingPathComponent(name, isDirectory: true).path,
-                isDirectory: &isDirectory
-            ) && isDirectory.boolValue
-        }
-
-        var candidate = searchStart
-        while true {
-            let hasSources = sourceFolders.contains { hasDirectory($0, in: candidate) }
-            let hasTests = testFolders.contains { hasDirectory($0, in: candidate) }
-            if hasSources && hasTests { return candidate.standardizedFileURL }
-            if candidate == boundary { break }
-            let next = candidate.deletingLastPathComponent()
-            if next == candidate || !(candidate.path == boundary.path || candidate.path.hasPrefix(boundary.path + "/")) { break }
-            candidate = next
-        }
-
-        return workspaceContainsFile ? boundary.standardizedFileURL : searchStart.standardizedFileURL
+        SourceIndex.projectRoot(for: fileURL, workspaceRoots: roots)
     }
     var windowTitle: String { activeProjectRoot?.lastPathComponent ?? "Verilog IDE" }
     var dirtyCount: Int { tabs.filter { $0.isDirty }.count }

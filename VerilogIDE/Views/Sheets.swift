@@ -16,7 +16,7 @@ struct SheetRouter: View {
         case .noTestbench: NoTestbenchSheet()
         case .testbenchChooser(let c): TestbenchChooserSheet(candidates: c)
         case .designSourceChooser(let c): DesignSourceChooserSheet(candidates: c)
-        case .dumpMissing(let n): DumpMissingSheet(testbench: n)
+        case .dumpMissing(let n, let file, let design): DumpMissingSheet(testbench: n, testbenchFile: file, designSource: design)
         case .prompt(let p): PromptSheet(request: p)
         }
     }
@@ -101,7 +101,7 @@ struct TestbenchChooserSheet: View {
     @EnvironmentObject var app: AppState
     let candidates: [TestbenchCandidate]
     var body: some View {
-        SheetFrame(title: "Choose a Testbench", subtitle: "Several testbenches were found. Only the selected one (and the modules it uses) is compiled.") {
+        SheetFrame(title: "Choose a Testbench", subtitle: "Choose the simulation top. If no automatic match was found, select the correct testbench for your design.") {
             List(candidates) { c in
                 VStack(alignment: .leading) {
                     HStack { Text(c.module.name).font(.headline); Spacer(); Text("score \(c.score)").font(.caption).foregroundStyle(.secondary) }
@@ -134,7 +134,7 @@ struct DesignSourceChooserSheet: View {
                 .contentShape(Rectangle())
                 .onTapGesture {
                     app.sheet = nil
-                    app.runSimulation(choice: candidate.testbench.name, designSource: candidate)
+                    app.runSimulation(choice: candidate.testbench.name, designSource: candidate, testbenchFile: candidate.testbench.file)
                 }
             }
             .frame(height: 240)
@@ -149,6 +149,8 @@ struct DesignSourceChooserSheet: View {
 struct DumpMissingSheet: View {
     @EnvironmentObject var app: AppState
     let testbench: String
+    let testbenchFile: URL
+    let designSource: DesignSourceCandidate?
     var body: some View {
         SheetFrame(title: "No waveform dump in “\(testbench)”",
                    subtitle: "The testbench does not call both $dumpfile and $dumpvars, so GTKWave would have nothing to show. Your testbench file will not be modified.") {
@@ -156,8 +158,8 @@ struct DumpMissingSheet: View {
             HStack {
                 Button("Cancel") { app.sheet = nil }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Run without waveform") { app.sheet = nil; app.runSimulation(choice: testbench, dumpPolicy: .skip) }
-                Button("Generate dump wrapper & run") { app.sheet = nil; app.runSimulation(choice: testbench, dumpPolicy: .generateWrapper) }.keyboardShortcut(.defaultAction)
+                Button("Run without waveform") { app.sheet = nil; app.runSimulation(choice: testbench, dumpPolicy: .skip, designSource: designSource, testbenchFile: testbenchFile) }
+                Button("Generate dump wrapper & run") { app.sheet = nil; app.runSimulation(choice: testbench, dumpPolicy: .generateWrapper, designSource: designSource, testbenchFile: testbenchFile) }.keyboardShortcut(.defaultAction)
             }
             Text("The wrapper is a separate generated module that dumps the whole testbench hierarchy ($dumpvars(0, \(testbench))).").font(.caption).foregroundStyle(.secondary)
         }

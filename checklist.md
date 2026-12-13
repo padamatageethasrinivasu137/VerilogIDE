@@ -55,7 +55,7 @@ Baseline: 840a338, 2026-12-13. P00 implementation in progress. IDs are stable; d
 
 ## P04 — simulation and waveforms
 - [ ] SIM-01 Locate Icarus and vvp on Apple Silicon/Intel PATH or override; graceful missing-tool guidance.
-- [ ] SIM-02 Project-scoped settings, selected/explicit TB, no TB, multiple TBs, relevant source and manual ordered file list.
+- [ ] SIM-02 Project-scoped settings, selected/explicit TB, no TB, multiple TBs, relevant source and manual ordered file list. P00 hotfix: project-root inference, transitive matching, standalone and manual selection implemented; Mac verification and remaining settings pending.
 - [ ] SIM-03 Includes, packages, defines, quoted flags, paths with spaces and Verilog/SV compile modes tested.
 - [ ] SIM-04 Immutable project/run identity; save success or explicit saved-disk run policy; no run on failed save (P0).
 - [ ] SIM-05 Stop during indexing/planning/compile/run, timeout, launch failure and rapid rerun; no stale callbacks (P0).

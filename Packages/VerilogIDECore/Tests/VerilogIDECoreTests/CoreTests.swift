@@ -154,4 +154,31 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try BuildHistory.clearSimulations(root))
         XCTAssertEqual(try Data(contentsOf: file), invalid)
     }
+    func testProjectRootAndTestbenchDetectionAcrossSiblingFolders() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let project = root.appendingPathComponent("Project", isDirectory: true)
+        let src = project.appendingPathComponent("RTL/nested", isDirectory: true)
+        let tb = project.appendingPathComponent("Test Bench", isDirectory: true)
+        try fm.createDirectory(at: src, withIntermediateDirectories: true)
+        try fm.createDirectory(at: tb, withIntermediateDirectories: true)
+        let file = src.appendingPathComponent("leaf.v")
+        try "module leaf(input a, output y); assign y = a; endmodule".write(to: file, atomically: true, encoding: .utf8)
+        try "module wrapper(input a, output y); leaf dut(a,y); endmodule".write(to: src.appendingPathComponent("wrapper.v"), atomically: true, encoding: .utf8)
+        let tbFile = tb.appendingPathComponent("simulation.sv")
+        try "module simulation; reg a; wire y; wrapper uut(a,y); initial begin a=0; #10 $finish; end endmodule".write(to: tbFile, atomically: true, encoding: .utf8)
+        try "module standalone; initial begin #10 $finish; end endmodule".write(to: tb.appendingPathComponent("standalone.v"), atomically: true, encoding: .utf8)
+        try "module test_design(input clk); initial begin end endmodule".write(to: src.appendingPathComponent("test_design.v"), atomically: true, encoding: .utf8)
+        XCTAssertEqual(SourceIndex.projectRoot(for: file, workspaceRoots: []).path, project.path)
+        XCTAssertEqual(SourceIndex.projectRoot(for: tbFile, workspaceRoots: [root]).path, project.path)
+        XCTAssertEqual(SourceIndex.projectRoot(for: file, workspaceRoots: [root, src]).path, src.path)
+        let index = SourceIndex.build(root: project)
+        let candidates = TestbenchDetector.candidates(in: index)
+        XCTAssertEqual(Set(candidates.map { $0.module.name }), Set(["simulation", "standalone"]))
+        let simulation = try XCTUnwrap(index.module(named: "simulation"))
+        XCTAssertTrue(index.instantiates("leaf", from: simulation))
+        XCTAssertFalse(index.instantiates("standalone", from: simulation))
+        XCTAssertEqual(index.dependencies(of: "simulation")?.files.count, 3)
+    }
 }

@@ -295,4 +295,14 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(DocumentSafety.contains(root, file))
         XCTAssertFalse(DocumentSafety.contains(root, URL(fileURLWithPath: root.path + "-other/x")))
     }
+    func testEditorLineMapUnicodeCRLFAndTrailingLine() {
+        let map = EditorLineMap("a😀\r\nb\n")
+        XCTAssertEqual(map.starts, [0, 5, 7])
+        XCTAssertEqual(map.range(forLine: 2), NSRange(location: 5, length: 2))
+        XCTAssertEqual(map.range(forLine: 3), NSRange(location: 7, length: 0))
+        XCTAssertEqual(map.position(at: 6).line, 2)
+        XCTAssertEqual(map.position(at: 6).column, 2)
+        XCTAssertEqual(EditorLineMap("x\ry").starts, [0, 2])
+        XCTAssertEqual(EditorLineMap("").range(forLine: 100), NSRange(location: 0, length: 0))
+    }
 }

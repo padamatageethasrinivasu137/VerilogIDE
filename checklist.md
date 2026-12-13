@@ -30,11 +30,11 @@ Baseline: 840a338, 2026-12-13. P00 manual acceptance pending; P01 implementation
 - [ ] P01-GATE Filesystem/document tests including failed write, external conflict, rename, deletion and app close.
 
 ## P02 — production editor
-- [ ] ED-01 One compiled authoritative native editor and one find engine; no duplicate symbols or dead parallel editor.
+- [ ] ED-01 Consolidated live wrapper into CodeEditor.swift; removed obsolete uncompiled find copy. Native verification pending. One compiled authoritative native editor and one find engine; no duplicate symbols or dead parallel editor.
 - [ ] ED-02 Open/edit/render text correctly in actual macOS window, light/dark, resize and fullscreen.
-- [ ] ED-03 Native line-number gutter and accurate line/column status, including Unicode/CRLF.
+- [ ] ED-03 Integrated ruler and live cursor status; UTF-16 line-map regression added. Native line-number gutter and accurate line/column status, including Unicode/CRLF.
 - [ ] ED-04 Correct Verilog/SystemVerilog syntax highlighting for comments, strings, numbers, keywords, directives and plain text fallback.
-- [ ] ED-05 Native caret, selection, clipboard, undo/redo; preserve each tab's undo/cursor/selection/scroll and document identity.
+- [ ] ED-05 Kept per-tab native editor mounted with independent UndoManager; Mac acceptance pending. Native caret, selection, clipboard, undo/redo; preserve each tab's undo/cursor/selection/scroll and document identity.
 - [ ] ED-06 Indentation, outdent, auto-indent, bracket matching, comments, line move/duplicate and keyword/module completion.
 - [ ] ED-07 Find next/previous, replace/replace all, valid undo and no stale query state.
 - [ ] ED-08 Go-to-line, file search and diagnostics jump to correct source range (including final empty line).

@@ -120,295 +120,838 @@ enum VerilogSyntax {
 
 struct CodeEditor: NSViewRepresentable {
     @Binding var text: String
-    var font: NSFont
-    var diagnostics: [Diagnostic]
-    var jump: JumpRequest?
-    var fileURL: URL
+    @Binding var fontSize: Double
 
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    @Binding var findPresented: Bool
+    @Binding var findQuery: String
+    @Binding var replacement: String
+    @Binding var nextRevision: Int
+    @Binding var previousRevision: Int
+    @Binding var replaceRevision: Int
+    @Binding var replaceAllRevision: Int
+    var jumpRequest: JumpRequest?
+    var isActive = true
+    var isHDL = true
+    var wrapsLines = true
+    var onCursor: ((Int, Int) -> Void)? = nil
+
+    let font: NSFont
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
 
     func makeNSView(context: Context) -> NSScrollView {
-        // Use AppKit's supported scrolling-text-view factory so the scroll view,
-        // clip view, text view, and TextKit objects are connected by AppKit.
         let scroll = NSTextView.scrollableTextView()
+
         scroll.borderType = .noBorder
-        scroll.drawsBackground = true
-        scroll.backgroundColor = .textBackgroundColor
         scroll.hasVerticalScroller = true
-        scroll.hasHorizontalScroller = false
+        scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
 
         guard let tv = scroll.documentView as? NSTextView else {
-            preconditionFailure("NSTextView.scrollableTextView() did not provide an NSTextView document view")
+            preconditionFailure("NSTextView creation failed")
         }
 
-        let viewportSize = scroll.contentSize
+        tv.delegate = context.coordinator
+        context.coordinator.installFontShortcuts(for: tv)
+        tv.isEditable = true
+        tv.isSelectable = true
+        tv.isRichText = false
+        tv.allowsUndo = true
 
-        // Configure the standard TextKit stack using the viewport's real width.
-        // Do not set an infinite container width while widthTracksTextView is on.
-        tv.frame = NSRect(origin: .zero, size: viewportSize)
-        tv.minSize = NSSize(width: 0, height: viewportSize.height)
+        tv.font = font
+        tv.textColor = .textColor
+        tv.backgroundColor = .textBackgroundColor
+        tv.insertionPointColor = .controlAccentColor
+        tv.drawsBackground = true
+        tv.textContainerInset = NSSize(width: 12, height: 12)
+
+        tv.string = text
+
+        // Match the proven AppKit rendering configuration.
+        tv.frame = NSRect(origin: .zero, size: scroll.contentSize)
+
+        tv.minSize = NSSize(
+            width: 0,
+            height: scroll.contentSize.height
+        )
+
         tv.maxSize = NSSize(
             width: CGFloat.greatestFiniteMagnitude,
             height: CGFloat.greatestFiniteMagnitude
         )
+
         tv.isVerticallyResizable = true
         tv.isHorizontallyResizable = false
         tv.autoresizingMask = [.width]
+
         tv.textContainer?.containerSize = NSSize(
-            width: viewportSize.width,
+            width: scroll.contentSize.width,
             height: CGFloat.greatestFiniteMagnitude
         )
+
         tv.textContainer?.widthTracksTextView = true
-
-        tv.delegate = context.coordinator
-        tv.isRichText = false
-        tv.allowsUndo = true
-        tv.isEditable = true
-        tv.isSelectable = true
-        tv.usesFindBar = true
-        tv.isIncrementalSearchingEnabled = true
-        tv.isAutomaticQuoteSubstitutionEnabled = false
-        tv.isAutomaticDashSubstitutionEnabled = false
-        tv.isAutomaticTextReplacementEnabled = false
-        tv.isAutomaticSpellingCorrectionEnabled = false
-        tv.isContinuousSpellCheckingEnabled = false
-        tv.isGrammarCheckingEnabled = false
-        tv.drawsBackground = true
-        tv.backgroundColor = .textBackgroundColor
-        tv.textColor = .textColor
-        tv.insertionPointColor = .controlAccentColor
-        tv.textContainerInset = NSSize(width: 8, height: 8)
-        tv.font = font
-        tv.typingAttributes = [.font: font, .foregroundColor: NSColor.textColor]
-
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: NSColor.textColor
-        ]
-        tv.textStorage?.setAttributedString(
-            NSAttributedString(string: text, attributes: attributes)
-        )
-
-        let ruler = LineNumberRuler(scrollView: scroll, textView: tv)
-        scroll.verticalRulerView = ruler
+        configureWrapping(tv, scroll: scroll)
+        scroll.verticalRulerView = LineNumberRuler(scrollView: scroll, textView: tv)
         scroll.hasVerticalRuler = true
         scroll.rulersVisible = true
-        context.coordinator.attach(tv, ruler, scroll)
+        context.coordinator.lastActive = isActive
+        context.coordinator.lineMap = EditorLineMap(text)
+
+        DispatchQueue.main.async {
+            context.coordinator.highlight(in: tv)
+            // Opening a file should put keyboard focus in the editor, not leave
+            // it trapped in the sidebar's selection list.
+            if context.coordinator.parent.isActive, let window = tv.window {
+                window.makeFirstResponder(tv)
+                context.coordinator.publishCursor(tv)
+            }
+        }
+
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let tv = scroll.documentView as? NSTextView,
-              let storage = tv.textStorage else { return }
+        guard let tv = scroll.documentView as? NSTextView else {
+            return
+        }
 
-        let coordinator = context.coordinator
-        coordinator.parent = self
-
-        // Let NSScrollView/NSTextView manage their own frames. SwiftUI owns the
-        // outer scroll-view frame; manually calling tile()/setFrameSize() here
-        // fights AppKit's text-view resizing and can leave text outside the clip view.
-        tv.isEditable = true
-        tv.isSelectable = true
-        tv.textColor = .textColor
-        tv.backgroundColor = .textBackgroundColor
-        tv.typingAttributes[.font] = font
-        tv.typingAttributes[.foregroundColor] = NSColor.textColor
+        context.coordinator.parent = self
 
         if tv.string != text {
-            let selection = tv.selectedRange()
-            let safeLocation = min(selection.location, (text as NSString).length)
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: NSColor.textColor
-            ]
-            storage.setAttributedString(
-                NSAttributedString(string: text, attributes: attributes)
-            )
-            tv.setSelectedRange(NSRange(location: safeLocation, length: 0))
-            coordinator.ruler?.invalidateLines()
-            coordinator.scheduleHighlight(immediate: true)
+            let previous = tv.selectedRange()
+            tv.string = text
+            let limit = (text as NSString).length
+            let start = min(previous.location, limit)
+            tv.setSelectedRange(NSRange(location: start, length: min(previous.length, limit - start)))
+            context.coordinator.documentUndo.removeAllActions()
+            context.coordinator.lineMap = EditorLineMap(text)
+            (scroll.verticalRulerView as? LineNumberRuler)?.invalidateLines()
+            context.coordinator.highlight(in: tv)
         }
 
-        if tv.font != font {
-            tv.font = font
-            let fullRange = NSRange(location: 0, length: storage.length)
-            if fullRange.length > 0 {
-                storage.addAttribute(.font, value: font, range: fullRange)
+        if tv.font != font { tv.font = font }
+        if tv.textContainer?.widthTracksTextView != wrapsLines { configureWrapping(tv, scroll: scroll) }
+
+        if isActive && !context.coordinator.lastActive {
+            DispatchQueue.main.async {
+                guard context.coordinator.parent.isActive else { return }
+                if !context.coordinator.parent.findPresented { tv.window?.makeFirstResponder(tv) }
+                context.coordinator.publishCursor(tv)
             }
-            coordinator.ruler?.needsDisplay = true
-            coordinator.scheduleHighlight(immediate: true)
         }
+        context.coordinator.lastActive = isActive
+        if isActive, let request = jumpRequest, context.coordinator.lastJumpToken != request.token {
+            let range = context.coordinator.lineMap.range(forLine: request.line)
+            tv.setSelectedRange(range)
+            tv.scrollRangeToVisible(range)
+            context.coordinator.lastJumpToken = request.token
+            DispatchQueue.main.async {
+                if context.coordinator.parent.isActive { tv.window?.makeFirstResponder(tv) }
+            }
+        }
+        (scroll.verticalRulerView as? LineNumberRuler)?.needsDisplay = true
+        if !isActive { return }
 
-        let diagnosticKey = diagnostics.map { "\($0.line)\($0.severity.rawValue)" }.joined(separator: ",")
-        if diagnosticKey != coordinator.lastDiagKey {
-            coordinator.lastDiagKey = diagnosticKey
-            coordinator.applyDecorations()
-        }
-        if let request = jump,
-           request.token != coordinator.lastJump,
-           request.url.standardizedFileURL == fileURL.standardizedFileURL {
-            coordinator.lastJump = request.token
-            coordinator.goto(line: request.line)
+        context.coordinator.scheduleFindUpdate(
+            in: tv,
+            isPresented: findPresented,
+            query: findQuery,
+            replacement: replacement,
+            next: nextRevision,
+            previous: previousRevision,
+            replace: replaceRevision,
+            replaceAll: replaceAllRevision
+        )
+    }
+
+    private func configureWrapping(_ tv: NSTextView, scroll: NSScrollView) {
+        tv.isHorizontallyResizable = !wrapsLines
+        tv.autoresizingMask = wrapsLines ? [.width] : []
+        tv.textContainer?.widthTracksTextView = wrapsLines
+        tv.textContainer?.containerSize = NSSize(
+            width: wrapsLines ? scroll.contentSize.width : CGFloat.greatestFiniteMagnitude,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        if wrapsLines {
+            tv.frame.size.width = scroll.contentSize.width
         }
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
-        var parent: CodeEditor
-        weak var tv: NSTextView?; weak var ruler: LineNumberRuler?; weak var scroll: NSScrollView?
-        var lastJump: UUID?; var lastDiagKey = ""
-        var bracketRanges: [NSRange] = []
-        private var work: DispatchWorkItem?
-        init(_ p: CodeEditor) { parent = p }
+        let documentUndo = UndoManager()
+        var lastActive = false
+        var lineMap = EditorLineMap("")
+        func undoManager(for view: NSTextView) -> UndoManager? { documentUndo }
+        func publishCursor(_ view: NSTextView) {
+            guard parent.isActive else { return }
+            let p = lineMap.position(at: view.selectedRange().location)
+            parent.onCursor?(p.line, p.column)
+        }
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let view = notification.object as? NSTextView else { return }
+            publishCursor(view)
+        }
+        func textView(_ textView: NSTextView, completions words: [String], forPartialWordRange range: NSRange, indexOfSelectedItem index: UnsafeMutablePointer<Int>?) -> [String] {
+            guard parent.isHDL else { return words }
+            let prefix = (textView.string as NSString).substring(with: range)
+            let pool = Set(VerilogSyntax.keywords + VerilogSyntax.tasks + words)
+            return pool.filter { $0.hasPrefix(prefix) && $0 != prefix }.sorted()
+        }
 
-        func attach(_ tv: NSTextView, _ r: LineNumberRuler, _ s: NSScrollView) {
-            self.tv = tv; ruler = r; scroll = s
-            s.contentView.postsBoundsChangedNotifications = true
-            NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: s.contentView)
-            scheduleHighlight(immediate: true)
-            DispatchQueue.main.async { [weak self] in
-                guard let self, let tv = self.tv, let lm = tv.layoutManager,
-                      let tc = tv.textContainer else { return }
-                lm.ensureLayout(for: tc)
-                tv.needsDisplay = true
-                self.ruler?.needsDisplay = true
+        var parent: CodeEditor
+        private var highlightWork: DispatchWorkItem?
+        private var findUpdateWork: DispatchWorkItem?
+        var lastJumpToken: UUID?
+        private var fontKeyMonitor: Any?
+        let findEngine = EditorFindReplaceEngine()
+
+        init(_ parent: CodeEditor) {
+            self.parent = parent
+        }
+
+        func scheduleFindUpdate(
+            in textView: NSTextView,
+            isPresented: Bool,
+            query: String,
+            replacement: String,
+            next: Int,
+            previous: Int,
+            replace: Int,
+            replaceAll: Int
+        ) {
+            findUpdateWork?.cancel()
+
+            let work = DispatchWorkItem { [weak self, weak textView] in
+                guard let self, let textView else { return }
+
+                self.findEngine.update(
+                    textView: textView,
+                    isPresented: isPresented,
+                    query: query,
+                    replacement: replacement,
+                    next: next,
+                    previous: previous,
+                    replace: replace,
+                    replaceAll: replaceAll
+                )
+
+                self.findUpdateWork = nil
+            }
+
+            findUpdateWork = work
+            DispatchQueue.main.async(execute: work)
+        }
+
+        func installFontShortcuts(for textView: NSTextView) {
+            guard fontKeyMonitor == nil else { return }
+
+            fontKeyMonitor = NSEvent.addLocalMonitorForEvents(
+                matching: .keyDown
+            ) { [weak self, weak textView] event in
+
+                guard
+                    let self,
+                    let textView,
+                    event.window === textView.window,
+                    textView.window?.firstResponder === textView
+                else {
+                    return event
+                }
+
+                let flags = event.modifierFlags
+                    .intersection(.deviceIndependentFlagsMask)
+
+                let command = flags.contains(.command)
+                let option = flags.contains(.option)
+                let shift = flags.contains(.shift)
+                let control = flags.contains(.control)
+
+                if control && !command && !option && event.keyCode == 49 {
+                    textView.complete(nil)
+                    return nil
+                }
+                guard !control else { return event }
+
+                // Option + Delete: delete backwards on this line only.
+                if option && !command && event.keyCode == 51 {
+                    self.deletePreviousWordOnCurrentLine(in: textView)
+                    return nil
+                }
+
+                // Option + Up / Down: move selected line block.
+                if option && !command && !shift {
+                    if event.keyCode == 126 {
+                        self.moveSelectedLines(in: textView, direction: -1)
+                        return nil
+                    }
+
+                    if event.keyCode == 125 {
+                        self.moveSelectedLines(in: textView, direction: 1)
+                        return nil
+                    }
+                }
+
+                // Tab / Shift + Tab.
+                if event.keyCode == 48 && !command && !option {
+                    self.changeIndentation(in: textView, outdent: shift)
+                    return nil
+                }
+
+                // Cmd + /: toggle comments.
+                if command && !option && event.keyCode == 44 {
+                    self.toggleLineComments(in: textView)
+                    return nil
+                }
+
+                // Cmd + Shift + D: duplicate selected lines.
+                if command && shift && !option && event.keyCode == 2 {
+                    self.duplicateSelectedLines(in: textView)
+                    return nil
+                }
+
+                // Cmd + L: select current line.
+                if command && !shift && !option && event.keyCode == 37 {
+                    self.selectCurrentLine(in: textView)
+                    return nil
+                }
+
+                // Font size shortcuts.
+                if command && !option {
+                    let current = self.parent.fontSize
+
+                    switch event.keyCode {
+                    case 24: // Cmd + =
+                        self.parent.fontSize = min(current + 1, 32.0)
+                        return nil
+                    case 27: // Cmd + -
+                        self.parent.fontSize = max(current - 1, 8.0)
+                        return nil
+                    case 29: // Cmd + 0
+                        self.parent.fontSize = 13.0
+                        return nil
+                    default:
+                        break
+                    }
+                }
+
+                // Cmd+F opens the integrated Find bar.
+                // Cmd+Option+F is deliberately not intercepted.
+                if command && !option && !shift && event.keyCode == 3 {
+                    DispatchQueue.main.async {
+                        self.parent.findPresented = true
+                    }
+                    return nil
+                }
+
+                // Cmd+G / Cmd+Shift+G navigate search results.
+                if command && !option && event.keyCode == 5 {
+                    if shift {
+                        DispatchQueue.main.async {
+                            self.parent.previousRevision += 1
+                        }
+                    } else {
+                        DispatchQueue.main.async {
+                            self.parent.nextRevision += 1
+                        }
+                    }
+                    return nil
+                }
+
+                // Leave Cmd+A, Cmd+Z and Cmd+Shift+Z native.
+                return event
             }
         }
-        deinit { NotificationCenter.default.removeObserver(self) }
 
-        @objc func scrolled() { scheduleHighlight(); ruler?.needsDisplay = true }
 
-        func scheduleHighlight(immediate: Bool = false) {
-            work?.cancel()
-            let w = DispatchWorkItem { [weak self] in self?.highlight(); self?.applyDecorations() }
-            work = w
-            if immediate { DispatchQueue.main.async(execute: w) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.04, execute: w) }
-        }
+        private func deletePreviousWordOnCurrentLine(
+            in textView: NSTextView
+        ) {
+            let source = textView.string as NSString
+            let selection = textView.selectedRange()
 
-        // Highlights only the visible region (plus margin) so very large files stay responsive.
-        // Uses temporary attributes: the text storage and the file contents are never modified.
-        func highlight() {
-            guard let tv, let lm = tv.layoutManager, let tc = tv.textContainer else { return }
-            let ns = tv.string as NSString
-            guard ns.length > 0 else { return }
-            let glyphs = lm.glyphRange(forBoundingRect: tv.visibleRect, in: tc)
-            var range = ns.lineRange(for: lm.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil))
-            let start = max(0, range.location - 3000), end = min(ns.length, NSMaxRange(range) + 3000)
-            range = NSRange(location: start, length: end - start)
-            // include an unterminated block comment that begins above the region
-            if range.location > 0 {
-                let before = NSRange(location: 0, length: range.location)
-                let open = ns.range(of: "/*", options: .backwards, range: before), close = ns.range(of: "*/", options: .backwards, range: before)
-                if open.location != NSNotFound && (close.location == NSNotFound || open.location > close.location) {
-                    range = NSRange(location: open.location, length: NSMaxRange(range) - open.location)
+            // A selected range should be deleted normally.
+            if selection.length > 0 {
+                textView.insertText("", replacementRange: selection)
+                return
+            }
+
+            let cursor = min(selection.location, source.length)
+            guard cursor > 0 else { return }
+
+            let line = source.lineRange(
+                for: NSRange(location: cursor, length: 0)
+            )
+            let lineStart = line.location
+
+            guard cursor > lineStart else { return }
+
+            func isHorizontalWhitespace(_ c: unichar) -> Bool {
+                c == 32 || c == 9
+            }
+
+            func isWordCharacter(_ c: unichar) -> Bool {
+                (c >= 48 && c <= 57) ||
+                (c >= 65 && c <= 90) ||
+                (c >= 97 && c <= 122) ||
+                c == 95 || c == 36
+            }
+
+            var start = cursor
+
+            // Remove spaces/tabs before the cursor.
+            while start > lineStart &&
+                    isHorizontalWhitespace(source.character(at: start - 1)) {
+                start -= 1
+            }
+
+            let afterWhitespace = start
+
+            // Remove the preceding identifier or word.
+            while start > lineStart &&
+                    isWordCharacter(source.character(at: start - 1)) {
+                start -= 1
+            }
+
+            // If immediately after punctuation, remove the preceding
+            // non-whitespace token. Never cross the current line boundary.
+            if start == afterWhitespace && start > lineStart {
+                while start > lineStart &&
+                        !isHorizontalWhitespace(source.character(at: start - 1)) {
+                    start -= 1
                 }
             }
-            lm.removeTemporaryAttribute(.foregroundColor, forCharacterRange: range)
-            // Make the default foreground explicit in TextKit as well as on the view.
-            // Syntax rules below override this for Verilog tokens.
-            lm.addTemporaryAttribute(.foregroundColor, value: NSColor.labelColor, forCharacterRange: range)
-            let str = ns as String
-            for token in VerilogSyntax.tokens(in: str)
-            where NSIntersectionRange(token.range, range).length > 0 {
-                lm.addTemporaryAttribute(
+
+            guard start < cursor else { return }
+
+            textView.insertText(
+                "",
+                replacementRange: NSRange(
+                    location: start,
+                    length: cursor - start
+                )
+            )
+        }
+
+        private func selectCurrentLine(in textView: NSTextView) {
+            let source = textView.string as NSString
+            let cursor = min(textView.selectedRange().location, source.length)
+
+            let range = source.lineRange(
+                for: NSRange(location: cursor, length: 0)
+            )
+
+            textView.setSelectedRange(range)
+            textView.scrollRangeToVisible(range)
+        }
+
+        private func duplicateSelectedLines(in textView: NSTextView) {
+            let source = textView.string as NSString
+            let block = selectedLineBlock(in: textView)
+
+            guard block.length > 0 else { return }
+
+            let blockText = source.substring(with: block)
+            let needsLeadingNewline = !blockText.hasSuffix("\n")
+            let insertion = needsLeadingNewline
+                ? "\n" + blockText
+                : blockText
+
+            let insertionPoint = NSMaxRange(block)
+
+            textView.insertText(
+                insertion,
+                replacementRange: NSRange(
+                    location: insertionPoint,
+                    length: 0
+                )
+            )
+
+            let newBlockStart = insertionPoint + (needsLeadingNewline ? 1 : 0)
+            let newLength = (blockText as NSString).length
+            let totalLength = (textView.string as NSString).length
+            let safeLength = min(newLength, totalLength - newBlockStart)
+
+            textView.setSelectedRange(
+                NSRange(location: newBlockStart, length: safeLength)
+            )
+            textView.scrollRangeToVisible(
+                NSRange(location: newBlockStart, length: safeLength)
+            )
+        }
+
+        private func moveSelectedLines(
+            in textView: NSTextView,
+            direction: Int
+        ) {
+            let source = textView.string as NSString
+            let block = selectedLineBlock(in: textView)
+
+            guard block.length > 0 else { return }
+
+            let adjacent: NSRange
+
+            if direction < 0 {
+                guard block.location > 0 else { return }
+
+                adjacent = source.lineRange(
+                    for: NSRange(location: block.location - 1, length: 0)
+                )
+            } else {
+                guard NSMaxRange(block) < source.length else { return }
+
+                adjacent = source.lineRange(
+                    for: NSRange(location: NSMaxRange(block), length: 0)
+                )
+            }
+
+            let blockText = source.substring(with: block)
+            let adjacentText = source.substring(with: adjacent)
+
+            let replacement = direction < 0
+                ? blockText + adjacentText
+                : adjacentText + blockText
+
+            let combined = NSRange(
+                location: min(block.location, adjacent.location),
+                length: block.length + adjacent.length
+            )
+
+            textView.insertText(
+                replacement,
+                replacementRange: combined
+            )
+
+            let newStart = direction < 0
+                ? block.location - adjacent.length
+                : block.location + adjacent.length
+
+            let updatedLength = (textView.string as NSString).length
+            let safeStart = max(0, min(newStart, updatedLength))
+            let safeLength = min(block.length, updatedLength - safeStart)
+
+            textView.setSelectedRange(
+                NSRange(location: safeStart, length: safeLength)
+            )
+            textView.scrollRangeToVisible(
+                NSRange(location: safeStart, length: safeLength)
+            )
+        }
+
+        deinit {
+            if let fontKeyMonitor {
+                NSEvent.removeMonitor(fontKeyMonitor)
+            }
+        }
+
+
+        private func selectedLineBlock(in textView: NSTextView) -> NSRange {
+            let source = textView.string as NSString
+            let selection = textView.selectedRange()
+            let start = min(selection.location, source.length)
+
+            let first = source.lineRange(
+                for: NSRange(location: start, length: 0)
+            )
+
+            let lastPosition = selection.length > 0
+                ? min(NSMaxRange(selection) - 1, source.length)
+                : start
+
+            let last = source.lineRange(
+                for: NSRange(location: lastPosition, length: 0)
+            )
+
+            return NSRange(
+                location: first.location,
+                length: NSMaxRange(last) - first.location
+            )
+        }
+
+        private func replaceSelectedLines(
+            in textView: NSTextView,
+            transform: (String) -> String
+        ) {
+            let source = textView.string as NSString
+            let block = selectedLineBlock(in: textView)
+            let replacement = transform(source.substring(with: block))
+
+            textView.insertText(
+                replacement,
+                replacementRange: block
+            )
+
+            textView.setSelectedRange(
+                NSRange(
+                    location: block.location,
+                    length: (replacement as NSString).length
+                )
+            )
+        }
+
+        private func toggleLineComments(in textView: NSTextView) {
+            replaceSelectedLines(in: textView) { block in
+                var lines = block.components(separatedBy: "\n")
+
+                let nonEmpty = lines.filter {
+                    !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }
+
+                let uncomment = !nonEmpty.isEmpty && nonEmpty.allSatisfy { line in
+                    let indent = line.prefix {
+                        $0 == " " || $0 == "\t"
+                    }
+                    return line.dropFirst(indent.count).hasPrefix("//")
+                }
+
+                for index in lines.indices {
+                    let line = lines[index]
+                    let indent = String(line.prefix {
+                        $0 == " " || $0 == "\t"
+                    })
+                    let content = String(line.dropFirst(indent.count))
+
+                    guard !content.isEmpty else { continue }
+
+                    if uncomment {
+                        if content.hasPrefix("//") {
+                            var remainder = String(content.dropFirst(2))
+                            if remainder.hasPrefix(" ") {
+                                remainder.removeFirst()
+                            }
+                            lines[index] = indent + remainder
+                        }
+                    } else {
+                        lines[index] = indent + "// " + content
+                    }
+                }
+
+                return lines.joined(separator: "\n")
+            }
+        }
+
+        private func changeIndentation(
+            in textView: NSTextView,
+            outdent: Bool
+        ) {
+            let selection = textView.selectedRange()
+
+            if selection.length == 0 {
+                guard !outdent else { return }
+                textView.insertText(
+                    "    ",
+                    replacementRange: selection
+                )
+                return
+            }
+
+            replaceSelectedLines(in: textView) { block in
+                let lines = block.components(separatedBy: "\n")
+
+                return lines.map { line in
+                    if !outdent {
+                        return "    " + line
+                    }
+
+                    if line.hasPrefix("    ") {
+                        return String(line.dropFirst(4))
+                    }
+
+                    if line.hasPrefix("\t") {
+                        return String(line.dropFirst())
+                    }
+
+                    let spaces = line.prefix { $0 == " " }.count
+                    return String(line.dropFirst(min(4, spaces)))
+                }
+                .joined(separator: "\n")
+            }
+        }
+
+        func textView(
+            _ textView: NSTextView,
+            doCommandBy commandSelector: Selector
+        ) -> Bool {
+            guard commandSelector == #selector(NSResponder.insertNewline(_:))
+            else {
+                return false
+            }
+
+            let source = textView.string as NSString
+            let selection = textView.selectedRange()
+            let location = min(selection.location, source.length)
+
+            let lineRange = source.lineRange(
+                for: NSRange(location: location, length: 0)
+            )
+            let currentLine = source.substring(with: lineRange)
+            let trimmedLine = currentLine.trimmingCharacters(
+                in: .whitespacesAndNewlines
+            )
+
+            var leadingWhitespace = ""
+            for character in currentLine {
+                if character == " " || character == "\t" {
+                    leadingWhitespace.append(character)
+                } else {
+                    break
+                }
+            }
+
+            // Find the latest module declaration before the cursor.
+            let prefix = source.substring(to: location) as NSString
+            let moduleRegex = try! NSRegularExpression(
+                pattern: #"(?m)^\s*module\b"#
+            )
+            let moduleMatches = moduleRegex.matches(
+                in: prefix as String,
+                range: NSRange(location: 0, length: prefix.length)
+            )
+
+            var moduleIndent = ""
+            var insideModulePorts = false
+
+            if let lastModule = moduleMatches.last {
+                let moduleLineRange = prefix.lineRange(
+                    for: lastModule.range
+                )
+                let moduleLine = prefix.substring(
+                    with: moduleLineRange
+                )
+
+                moduleIndent = String(
+                    moduleLine.prefix {
+                        $0 == " " || $0 == "\t"
+                    }
+                )
+
+                let headerStart = moduleLineRange.location
+                let header = prefix.substring(
+                    from: headerStart
+                )
+
+                let openCount = header.filter { $0 == "(" }.count
+                let closeCount = header.filter { $0 == ")" }.count
+
+                insideModulePorts = openCount > closeCount
+            }
+
+            var nextIndent = leadingWhitespace
+
+            // A closing ");" returns to the module declaration level.
+            if trimmedLine.hasSuffix(");") {
+                nextIndent = moduleIndent
+            } else if insideModulePorts {
+                // Port declarations are one level inside the module header.
+                nextIndent = moduleIndent + "    "
+            } else {
+                let closingPattern =
+                    #"^(endmodule|endcase|endfunction|endtask|endgenerate|end|join_any|join_none|join)\b"#
+
+                let isClosingLine = trimmedLine.range(
+                    of: closingPattern,
+                    options: .regularExpression
+                ) != nil
+
+                if isClosingLine {
+                    if nextIndent.hasSuffix("    ") {
+                        nextIndent.removeLast(4)
+                    } else if nextIndent.hasSuffix("\t") {
+                        nextIndent.removeLast()
+                    }
+                } else {
+                    let opensBlock =
+                        trimmedLine.range(
+                            of: #"\b(begin|generate|fork)\s*$"#,
+                            options: .regularExpression
+                        ) != nil
+                        || trimmedLine.range(
+                            of: #"\b(case|casex|casez)\b.*\)\s*$"#,
+                            options: .regularExpression
+                        ) != nil
+                        || trimmedLine.range(
+                            of: #"^(function|task)\b"#,
+                            options: .regularExpression
+                        ) != nil
+
+                    if opensBlock {
+                        nextIndent += "    "
+                    }
+                }
+            }
+
+            textView.insertText(
+                "\n" + nextIndent,
+                replacementRange: selection
+            )
+
+            return true
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard let tv = notification.object as? NSTextView else {
+                return
+            }
+
+            // Text must reach the document synchronously before Save, Run or close.
+            if parent.text != tv.string { parent.text = tv.string }
+            lineMap = EditorLineMap(tv.string)
+            (tv.enclosingScrollView?.verticalRulerView as? LineNumberRuler)?.invalidateLines()
+            publishCursor(tv)
+            scheduleHighlight(in: tv)
+        }
+
+        private func scheduleHighlight(in tv: NSTextView) {
+            highlightWork?.cancel()
+
+            let work = DispatchWorkItem { [weak self, weak tv] in
+                guard let self, let tv else { return }
+                self.highlight(in: tv)
+            }
+
+            highlightWork = work
+            DispatchQueue.main.asyncAfter(
+                deadline: .now() + 0.08,
+                execute: work
+            )
+        }
+
+        func highlight(in tv: NSTextView) {
+            guard let layoutManager = tv.layoutManager else {
+                return
+            }
+
+            let source = tv.string
+            let ns = source as NSString
+            let fullRange = NSRange(location: 0, length: ns.length)
+
+            guard fullRange.length > 0 else {
+                return
+            }
+
+            layoutManager.removeTemporaryAttribute(
+                .foregroundColor,
+                forCharacterRange: fullRange
+            )
+
+            layoutManager.addTemporaryAttribute(
+                .foregroundColor,
+                value: NSColor.textColor,
+                forCharacterRange: fullRange
+            )
+
+            for token in (parent.isHDL ? VerilogSyntax.tokens(in: source) : [])
+            where NSIntersectionRange(token.range, fullRange).length > 0 {
+                layoutManager.addTemporaryAttribute(
                     .foregroundColor,
                     value: token.color,
                     forCharacterRange: token.range
                 )
             }
-        }
 
-        func lineRange(_ n: Int, in ns: NSString) -> NSRange? {
-            guard n >= 1 else { return nil }
-            var line = 1, loc = 0
-            while line < n { let r = ns.lineRange(for: NSRange(location: loc, length: 0)); loc = NSMaxRange(r); line += 1; if loc >= ns.length { return nil } }
-            return ns.lineRange(for: NSRange(location: loc, length: 0))
-        }
-
-        func applyDecorations() {
-            guard let tv, let lm = tv.layoutManager else { return }
-            let ns = tv.string as NSString
-            let full = NSRange(location: 0, length: ns.length)
-            lm.removeTemporaryAttribute(.backgroundColor, forCharacterRange: full)
-            lm.removeTemporaryAttribute(.underlineStyle, forCharacterRange: full)
-            lm.removeTemporaryAttribute(.underlineColor, forCharacterRange: full)
-            for d in parent.diagnostics where d.severity != .note {
-                guard let r = lineRange(d.line, in: ns) else { continue }
-                let c: NSColor = d.severity == .error ? .systemRed : .systemYellow
-                lm.addTemporaryAttribute(.backgroundColor, value: c.withAlphaComponent(0.14), forCharacterRange: r)
-                lm.addTemporaryAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue | NSUnderlineStyle.patternDot.rawValue, forCharacterRange: r)
-                lm.addTemporaryAttribute(.underlineColor, value: c, forCharacterRange: r)
-            }
-            for r in bracketRanges where NSMaxRange(r) <= ns.length { lm.addTemporaryAttribute(.backgroundColor, value: NSColor.selectedTextBackgroundColor.withAlphaComponent(0.55), forCharacterRange: r) }
-        }
-
-        func goto(line: Int) {
-            guard let tv else { return }
-            let ns = tv.string as NSString
-            guard let r = lineRange(line, in: ns) else { return }
-            let sel = NSRange(location: r.location, length: max(0, r.length - (ns.substring(with: r).hasSuffix("\n") ? 1 : 0)))
-            tv.setSelectedRange(sel); tv.scrollRangeToVisible(sel); tv.showFindIndicator(for: sel)
-            tv.window?.makeFirstResponder(tv)
-        }
-
-        // MARK: Delegate
-        func textDidChange(_ n: Notification) {
-            guard let tv else { return }
-            parent.text = tv.string
-            ruler?.invalidateLines(); scheduleHighlight()
-        }
-
-        func textViewDidChangeSelection(_ n: Notification) {
-            guard let tv else { return }
-            let ns = tv.string as NSString
-            let sel = tv.selectedRange()
-            bracketRanges = []
-            if sel.length == 0, ns.length > 0 {
-                let pairs: [Character: Character] = ["(": ")", "[": "]", "{": "}"]
-                let rev = Dictionary(uniqueKeysWithValues: pairs.map { ($0.value, $0.key) })
-                for idx in [sel.location - 1, sel.location] where idx >= 0 && idx < ns.length {
-                    guard let ch = Character(UnicodeScalar(ns.character(at: idx)) ?? " ") as Character? else { continue }
-                    if let close = pairs[ch] {
-                        if let m = scan(ns, from: idx, open: ch, close: close, forward: true) { bracketRanges = [NSRange(location: idx, length: 1), NSRange(location: m, length: 1)]; break }
-                    } else if let open = rev[ch] {
-                        if let m = scan(ns, from: idx, open: ch, close: open, forward: false) { bracketRanges = [NSRange(location: idx, length: 1), NSRange(location: m, length: 1)]; break }
-                    }
-                }
-            }
-            applyDecorations()
-        }
-
-        private func scan(_ ns: NSString, from: Int, open: Character, close: Character, forward: Bool) -> Int? {
-            var depth = 0, i = from, steps = 0
-            while i >= 0 && i < ns.length && steps < 20000 {
-                let c = Character(UnicodeScalar(ns.character(at: i)) ?? " ")
-                if c == open { depth += 1 } else if c == close { depth -= 1; if depth == 0 { return i } }
-                i += forward ? 1 : -1; steps += 1
-            }
-            return nil
-        }
-
-        func textView(_ textView: NSTextView, doCommandBy sel: Selector) -> Bool {
-            guard sel == #selector(NSResponder.insertNewline(_:)) else { return false }
-            let ns = textView.string as NSString
-            let loc = textView.selectedRange().location
-            let lr = ns.lineRange(for: NSRange(location: min(loc, ns.length), length: 0))
-            let before = ns.substring(with: NSRange(location: lr.location, length: max(0, loc - lr.location)))
-            var indent = String(before.prefix { $0 == " " || $0 == "\t" })
-            let t = before.trimmingCharacters(in: .whitespaces)
-            let opens = t.range(of: #"\bbegin\b(\s*:\s*\w+)?$"#, options: .regularExpression) != nil ||
-                        (t.range(of: #"^(module|function|task|generate|fork|case|casez|casex)\b"#, options: .regularExpression) != nil && !t.contains("end"))
-            if opens { indent += "    " }
-            textView.insertText("\n" + indent, replacementRange: textView.selectedRange())
-            return true
-        }
-
-        // Autocomplete on demand (Esc / ⌃Space / F5): keywords, system tasks, common constructs, document words.
-        func textView(_ textView: NSTextView, completions words: [String], forPartialWordRange charRange: NSRange, indexOfSelectedItem index: UnsafeMutablePointer<Int>?) -> [String] {
-            let prefix = (textView.string as NSString).substring(with: charRange)
-            let pool = VerilogSyntax.constructs + VerilogSyntax.keywords + VerilogSyntax.tasks + words
-            var seen = Set<String>()
-            return pool.filter { $0.hasPrefix(prefix) && $0 != prefix && seen.insert($0).inserted }
+            findEngine.render(in: tv)
+            tv.needsDisplay = true
         }
     }
 }
@@ -429,9 +972,7 @@ final class LineNumberRuler: NSRulerView {
 
     private func rebuild() {
         dirty = false
-        var starts = [0]; var i = 0
-        for u in (textView?.string ?? "").utf16 { i += 1; if u == 10 { starts.append(i) } }
-        lineStarts = starts
+        lineStarts = EditorLineMap(textView?.string ?? "").starts
     }
     private func lineNumber(at loc: Int) -> Int {
         var lo = 0, hi = lineStarts.count - 1

@@ -64,6 +64,8 @@ final class EditorTab: ObservableObject, Identifiable {
     @Published var text: String { didSet { updateDirty() } }
     @Published var isDirty = false
     @Published var missingOnDisk = false
+    @Published var cursorLine = 1
+    @Published var cursorColumn = 1
     var savedText: String
     var savedData: Data
     @Published var externalConflict = false

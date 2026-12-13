@@ -360,6 +360,7 @@ struct SettingsView: View {
     @AppStorage("waveformDir") private var waveformDir = "simulation"
     @AppStorage("editorFontName") private var fontName = ""
     @AppStorage("editorFontSize") private var fontSize = 13.0
+    @AppStorage("editorWrapLines") private var wrapLines = true
     @AppStorage("theme") private var theme = "system"
     @AppStorage("autoSaveBeforeRun") private var autoSave = true
     @AppStorage("autoLaunchGTKWave") private var autoGTK = true
@@ -381,6 +382,7 @@ struct SettingsView: View {
             Form {
                 TextField("Editor font (blank = SF Mono)", text: $fontName)
                 Stepper("Font size: \(Int(fontSize)) pt", value: $fontSize, in: 9...28)
+                Toggle("Wrap editor lines", isOn: $wrapLines)
             }.tabItem { Label("Editor", systemImage: "textformat") }
             Form {
                 TextField("iverilog path", text: $iv); TextField("vvp path", text: $vvp); TextField("GTKWave path", text: $gtk)

@@ -3,7 +3,7 @@ import AppKit
 import VerilogIDECore
 
 /// Minimal AppKit control used to distinguish an AppKit/TextKit rendering problem
-/// from a problem in the production PlainTextEditor wrapper used by EditorPane.
+/// from a problem in the production CodeEditor wrapper used by EditorPane.
 private struct PlainAppKitTextViewProbe: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSTextView.scrollableTextView()
@@ -75,7 +75,7 @@ private struct ProductionEditorPreview: View {
     @State private var replaceAllRevision = 0
 
     var body: some View {
-        PlainTextEditor(
+        CodeEditor(
             text: $source,
             fontSize: $fontSize,
             findPresented: $findPresented,

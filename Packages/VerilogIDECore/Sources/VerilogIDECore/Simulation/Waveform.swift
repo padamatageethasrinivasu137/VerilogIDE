@@ -215,6 +215,7 @@ public final class WaveformManager: @unchecked Sendable {
             if {[file isdirectory $ideDir]} {
                 catch {
                     set ideHandle [open $ideHeartbeat w]
+                    puts -nonewline $ideHandle [pid]
                     close $ideHandle
                 }
                 if {[file exists $ideRequest]} {
@@ -222,11 +223,18 @@ public final class WaveformManager: @unchecked Sendable {
                     set ideToken [read $ideHandle]
                     close $ideHandle
                     file delete -- $ideRequest
-                    if {![catch {gtkwave::reLoadFile}]} {
-                        catch {gtkwave::presentWindow}
+                    # Presentation must not depend on the reload succeeding.
+                    catch {gtkwave::presentWindow}
+                    if {![catch {gtkwave::reLoadFile} ideError]} {
                         set ideHandle [open $ideAck w]
                         puts -nonewline $ideHandle $ideToken
                         close $ideHandle
+                    } else {
+                        catch {
+                            set ideHandle [open [file join $ideDir reload-error] w]
+                            puts -nonewline $ideHandle $ideError
+                            close $ideHandle
+                        }
                     }
                 }
             }
@@ -246,8 +254,30 @@ public final class WaveformManager: @unchecked Sendable {
         return Date().timeIntervalSince(date)
     }
 
+    /// A live PID belonging to this VCD's tracked viewer, never a stale launcher PID.
+    /// The UI can activate it independently of optional Tcl reload support.
+    public func viewerProcessIdentifier(for vcd: URL) -> Int32? {
+        let key = vcd.resolvingSymlinksInPath().standardizedFileURL
+        guard let viewer = lock.withLock({ viewers[key] }) else { return nil }
+        if let age = Self.heartbeatAge(viewer), age < 5,
+           let text = try? String(contentsOf: viewer.control.appendingPathComponent("heartbeat"), encoding: .utf8),
+           let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 0 {
+            return pid
+        }
+        return viewer.process.isRunning ? viewer.process.processIdentifier : nil
+    }
+
+    public func reloadDiagnostic(for vcd: URL) -> String? {
+        let key = vcd.resolvingSymlinksInPath().standardizedFileURL
+        guard let viewer = lock.withLock({ viewers[key] }) else { return nil }
+        let url = viewer.control.appendingPathComponent("reload-error")
+        guard let data = try? Data(contentsOf: url), !data.isEmpty else { return nil }
+        return String(decoding: data.prefix(2048), as: UTF8.self)
+    }
+
     private static func reload(_ viewer: Viewer) async throws -> WaveformLaunchResult {
         let token = UUID().uuidString
+        try? FileManager.default.removeItem(at: viewer.control.appendingPathComponent("reload-error"))
         try token.write(to: viewer.control.appendingPathComponent("request"),
                         atomically: true, encoding: .utf8)
         for _ in 0..<15 {

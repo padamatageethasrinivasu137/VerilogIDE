@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CoreGraphics
 import UniformTypeIdentifiers
 import VerilogIDECore
 
@@ -306,6 +307,45 @@ extension AppState {
     }
 
 
+    /// Native cooperative activation, independent of optional GTKWave Tcl support.
+    /// Prefer the exact managed process; a detached launcher can be resolved by
+    /// the full VCD title if macOS makes window metadata available.
+    @discardableResult
+    private func activateWaveformViewer(_ url: URL) -> Bool {
+        func isGTKWave(_ app: NSRunningApplication) -> Bool {
+            let names = [app.localizedName, app.executableURL?.lastPathComponent, app.bundleURL?.deletingPathExtension().lastPathComponent]
+                .compactMap { $0?.lowercased() }
+            return !app.isTerminated && app.activationPolicy != .prohibited &&
+                names.contains { $0 == "gtkwave" || $0 == "gtkwave-bin" }
+        }
+        let canonical = url.resolvingSymlinksInPath().standardizedFileURL.path
+        var target: NSRunningApplication?
+        if let pid = waveform.viewerProcessIdentifier(for: url),
+           let app = NSRunningApplication(processIdentifier: pid), isGTKWave(app) {
+            target = app
+        }
+        if target == nil {
+            let titles = Set(["GTKWave - " + url.path, "GTKWave - " + canonical])
+            let windows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+            let owners = Set(windows.compactMap { window -> Int32? in
+                guard let title = window[kCGWindowName as String] as? String,
+                      titles.contains(title),
+                      let pid = window[kCGWindowOwnerPID as String] as? NSNumber else { return nil }
+                return pid.int32Value
+            })
+            if owners.count == 1, let pid = owners.first,
+               let app = NSRunningApplication(processIdentifier: pid), isGTKWave(app) {
+                target = app
+            }
+        }
+        guard let app = target else { return false }
+        if app.isHidden { _ = app.unhide() }
+        // macOS 14+ requires cooperative activation rather than the deprecated
+        // activateIgnoringOtherApps flag. This does not start another process.
+        NSApp.yieldActivation(to: app)
+        return app.activate(options: []) || app.isActive
+    }
+
     func openWaveform(vcdURL: URL? = nil) {
         guard !isOpeningWaveform else { return }
         isOpeningWaveform = true
@@ -373,6 +413,9 @@ extension AppState {
                     to: save
                 )
 
+                // Bring a background viewer forward immediately, even if the
+                // optional reload request eventually times out.
+                let activationRequested = activateWaveformViewer(url)
                 let result = try await waveform.launch(vcd: url, saveFile: save)
                 let message: String
                 switch result {
@@ -387,7 +430,20 @@ extension AppState {
                 case .launchInProgress:
                     message = "GTKWave launch already in progress for \(url.lastPathComponent)."
                 }
-                log(.sim, LogLine("\(message) Prepared \(min(400, chosen.count)) ordered signals; window visibility is not verified.", .info))
+                let focusRequested: Bool
+                switch result {
+                case .running, .handedOff, .reloaded, .reusedNeedsManualReload:
+                    focusRequested = activationRequested || activateWaveformViewer(url)
+                case .launchInProgress:
+                    focusRequested = activationRequested
+                }
+                let focusMessage = focusRequested
+                    ? "macOS activation requested for the GTKWave process."
+                    : "macOS could not activate an identified GTKWave process."
+                log(.sim, LogLine("\(message) \(focusMessage) Prepared \(min(400, chosen.count)) ordered signals; window visibility is not verified.", .info))
+                if case .reusedNeedsManualReload = result, let diagnostic = waveform.reloadDiagnostic(for: url) {
+                    log(.sim, LogLine("GTKWave reload diagnostic: \(diagnostic)", .info))
+                }
 
             } catch {
                 log(.sim, LogLine(error.localizedDescription, .error))

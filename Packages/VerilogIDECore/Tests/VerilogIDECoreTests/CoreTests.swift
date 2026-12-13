@@ -240,8 +240,10 @@ final class CoreTests: XCTestCase {
         let locator = ToolLocator()
         locator.setOverride(launcher.path, for: .gtkwave)
         let manager = WaveformManager(locator: locator)
+        XCTAssertNil(manager.viewerProcessIdentifier(for: vcd))
         let first = try await manager.launch(vcd: vcd, saveFile: nil)
         if case .handedOff = first {} else { XCTFail("Expected handoff") }
+        XCTAssertNil(manager.viewerProcessIdentifier(for: vcd), "Exited launchers must not be activated by stale PID")
         // Replace the same VCD path, just as a new simulation does.
         try Data("new waveform".utf8).write(to: vcd, options: .atomic)
         let second = try await manager.launch(vcd: alias, saveFile: nil)

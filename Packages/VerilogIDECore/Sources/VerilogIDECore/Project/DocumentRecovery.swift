@@ -50,7 +50,10 @@ public struct DocumentRecoveryStore: Sendable {
 
     private func prepare(create: Bool) throws -> Bool {
         let fm = FileManager.default
-        if (try? fm.attributesOfItem(atPath: directory.path)) == nil {
+        do {
+            _ = try fm.attributesOfItem(atPath: directory.path)
+        } catch let error as NSError where error.domain == NSCocoaErrorDomain &&
+            (error.code == NSFileNoSuchFileError || error.code == NSFileReadNoSuchFileError) {
             guard create else { return false }
             try fm.createDirectory(at: directory, withIntermediateDirectories: true,
                                    attributes: [.posixPermissions: 0o700])

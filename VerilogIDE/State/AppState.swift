@@ -78,6 +78,7 @@ final class AppState: ObservableObject {
         DocumentRecoveryStore(directory: $0.appendingPathComponent("VerilogIDE/DocumentRecovery", isDirectory: true))
     }
     private var pendingRecovery: [UUID: DispatchWorkItem] = [:]
+    private var recoveryEnding = false
     @Published private(set) var recoveryWarning: String?
 
     init() {
@@ -318,14 +319,15 @@ final class AppState: ObservableObject {
     }
 
     private func scheduleDocumentRecovery(_ tab: EditorTab) {
-        pendingRecovery[tab.id]?.cancel()
+        // Bound the capture interval even during continuous typing.
+        guard !recoveryEnding, pendingRecovery[tab.id] == nil else { return }
         let work = DispatchWorkItem { [weak self, weak tab] in
             guard let self, let tab, self.tabs.contains(where: { $0 === tab }) else { return }
             self.pendingRecovery[tab.id] = nil
             self.persistDocumentRecovery(tab)
         }
         pendingRecovery[tab.id] = work
-        // Coalesce typing; capture the current buffer, never a stale copy.
+        // Capture the latest buffer at most once per half-second of editing.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
@@ -347,6 +349,7 @@ final class AppState: ObservableObject {
     }
 
     func flushDocumentRecovery() {
+        guard !recoveryEnding else { return }
         for work in pendingRecovery.values { work.cancel() }
         pendingRecovery.removeAll()
         for tab in tabs { persistDocumentRecovery(tab) }
@@ -366,6 +369,9 @@ final class AppState: ObservableObject {
 
     /// Called only after a successful Save/Discard/Cancel decision.
     func finishDocumentRecoveryForQuit() -> Bool {
+        // AppKit may post willResignActive during termination. Do not
+        // recreate snapshots for documents the user explicitly discarded.
+        recoveryEnding = true
         var ok = true
         for tab in tabs { if !removeDocumentRecovery(tab) { ok = false } }
         if !ok {
@@ -374,7 +380,11 @@ final class AppState: ObservableObject {
             prompt.informativeText = "The recovery files have been retained. You may quit anyway, or cancel and inspect the recovery warning."
             prompt.addButton(withTitle: "Cancel")
             prompt.addButton(withTitle: "Quit Anyway")
-            return prompt.runModal() == .alertSecondButtonReturn
+            if prompt.runModal() != .alertSecondButtonReturn {
+                recoveryEnding = false
+                flushDocumentRecovery()
+                return false
+            }
         }
         return true
     }

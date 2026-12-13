@@ -92,7 +92,6 @@ struct VerilogIDEApp: App {
                 Button("Save All") { app.saveAll() }.keyboardShortcut("s", modifiers: [.command, .shift])
                 Button("Save As…") { app.saveActiveAs() }
                 Button("Reload from Disk…") { app.reloadActiveFromDisk() }
-                Button("Recover Unsaved Documents…") { app.recoverUnsavedDocuments() }
                 Button("Close Tab / Terminal Pane") {
                     if app.terminals.hasFocusedSession { app.terminals.closeFocusedSession() }
                     else { app.closeActive() }

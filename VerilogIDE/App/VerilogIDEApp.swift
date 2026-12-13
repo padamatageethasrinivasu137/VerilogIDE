@@ -1,7 +1,13 @@
 import SwiftUI
 import AppKit
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var appState: AppState?
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let appState else { return .terminateNow }
+        return appState.confirmClosing(appState.tabs, title: "Quit VerilogIDE?") ? .terminateNow : .terminateCancel
+    }
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -17,6 +23,7 @@ struct VerilogIDEApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView().environmentObject(app).frame(minWidth: 960, minHeight: 600)
+                .onAppear { delegate.appState = app }
         }
         .windowToolbarStyle(.unified)
         .commands {
@@ -24,6 +31,8 @@ struct VerilogIDEApp: App {
                 Button("New Verilog File…") { app.promptNewFile(.verilog) }.keyboardShortcut("n")
                 Button("New SystemVerilog File…") { app.promptNewFile(.systemVerilog) }
                 Button("New Testbench…") { app.promptNewFile(.testbench) }
+                Button("New Text File…") { app.promptNewFile(.text) }
+                Button("New Header…") { app.promptNewFile(.header) }
                 Button("New Folder…") { app.promptNewFolder() }
                 Divider()
                 Button("New Project…") { app.sheet = .newSimProject }
@@ -35,6 +44,7 @@ struct VerilogIDEApp: App {
                 }
             }
             CommandMenu("File Operations") {
+                Button("Import Copies…") { app.importFiles() }
                 Button("Rename…") {
                     if let url = app.fileOperationTarget { app.promptRename(url) }
                 }
@@ -64,6 +74,8 @@ struct VerilogIDEApp: App {
             CommandGroup(replacing: .saveItem) {
                 Button("Save") { app.saveActive() }.keyboardShortcut("s")
                 Button("Save All") { app.saveAll() }.keyboardShortcut("s", modifiers: [.command, .shift])
+                Button("Save As…") { app.saveActiveAs() }
+                Button("Reload from Disk…") { app.reloadActiveFromDisk() }
                 Button("Close Tab / Terminal Pane") {
                     if app.terminals.hasFocusedSession { app.terminals.closeFocusedSession() }
                     else { app.closeActive() }

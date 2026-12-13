@@ -1,6 +1,6 @@
 # VerilogIDE — implementation and acceptance checklist
 
-Baseline: 840a338, 2026-12-13. P00 implementation in progress. IDs are stable; do not check an item without linked evidence in [report.md](report.md). Existing code is not equivalent to verified completion. P0 = safety/release blocker; P1 = required functionality/polish. All items below are required for v1 unless owner explicitly changes scope. Phase acceptance requires every required item in that phase; mark environment-blocked items with an evidence note, not a check.
+Baseline: 840a338, 2026-12-13. P00 manual acceptance pending; P01 implementation in progress. IDs are stable; do not check an item without linked evidence in [report.md](report.md). Existing code is not equivalent to verified completion. P0 = safety/release blocker; P1 = required functionality/polish. All items below are required for v1 unless owner explicitly changes scope. Phase acceptance requires every required item in that phase; mark environment-blocked items with an evidence note, not a check.
 
 ## P00 — baseline and scope
 - [x] BASE-01 Owner's Mac integration commit 840a338 verified on main.
@@ -14,9 +14,9 @@ Baseline: 840a338, 2026-12-13. P00 implementation in progress. IDs are stable; d
 - [ ] P00-GATE Record baseline and scope verification.
 
 ## P01 — document and filesystem safety
-- [ ] DOC-01 Save/Save All return actionable results; failure does not close tab/project/window or start run (P0).
+- [ ] DOC-01 Save/Save All return actionable results; failure does not close tab/project/window or start run (P0). Implemented save/close/run guards; Mac tests pending.
 - [ ] DOC-02 Dirty close, project close, window close and app quit offer Save/Discard/Cancel, including multiple tabs (P0).
-- [ ] DOC-03 External changes to clean docs reload; dirty docs conflict prompt with Reload/Keep or Save As; no silent overwrite (P0).
+- [ ] DOC-03 Byte-baseline conflict protection and explicit Save As/Reload implemented; Mac tests pending. External changes to clean docs reload; dirty docs conflict prompt with Reload/Keep or Save As; no silent overwrite (P0).
 - [ ] DOC-04 Missing/deleted file recovery and Save As preserve dirty text; encoding/newlines preserved, atomic writes.
 - [ ] DOC-05 Immediate buffer synchronization before save/run; rapid type-save/tab-switch regression.
 - [ ] FS-01 Validated file/folder creation: Verilog, SV, testbench, header, arbitrary text and nested folder; collisions and invalid names rejected.

@@ -104,7 +104,7 @@ extension AppState {
             defer { isBusy = false }
 
             if UserDefaults.standard.flag("autoSaveBeforeRun", true) {
-                saveAll()
+                guard saveAll() else { statusText = "Simulation canceled — save failed"; return }
             } else if dirtyCount > 0 {
                 log(.sim, LogLine("Unsaved editor changes are NOT part of this simulation.", .info))
             }

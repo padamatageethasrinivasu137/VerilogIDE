@@ -214,6 +214,7 @@ final class AppState: ObservableObject {
     func closeProject(_ root: URL) {
         let rootPath = root.standardizedFileURL.path
         let tabsToClose = tabs.filter { $0.url.standardizedFileURL.path.hasPrefix(rootPath + "/") }
+        guard confirmClosing(tabsToClose, title: "Close project?") else { return }
         for tab in tabsToClose { close(tab, force: true) }
         if let selectedPath = selection?.standardizedFileURL.path,
            selectedPath == rootPath || selectedPath.hasPrefix(rootPath + "/") {
@@ -236,7 +237,7 @@ final class AppState: ObservableObject {
     }
     func openFilePanel() {
         let p = NSOpenPanel(); p.canChooseFiles = true; p.canChooseDirectories = false; p.allowsMultipleSelection = true
-        p.allowedContentTypes = ["v", "sv", "vh", "svh", "xdc", "sdc", "md", "txt", "vcd"].compactMap { .init(filenameExtension: $0) }
+        p.allowedContentTypes = []
         if p.runModal() == .OK { p.urls.forEach { openFile($0) } }
     }
 
@@ -245,11 +246,11 @@ final class AppState: ObservableObject {
         let u = url.standardizedFileURL
         if let t = tabs.first(where: { $0.url.standardizedFileURL == u }) { activate(t) }
         else {
-            guard let data = try? Data(contentsOf: u) else { showError("Cannot open file", "\(u.lastPathComponent) could not be read."); return }
-            let enc: String.Encoding = String(data: data, encoding: .utf8) != nil ? .utf8 : .isoLatin1
-            let text = String(data: data, encoding: enc) ?? ""
-            let t = EditorTab(url: u, text: text, encoding: enc)
-            tabs.append(t); activate(t)
+            do {
+                let document = try DocumentSafety.read(u)
+                let t = EditorTab(url: u, text: document.text, encoding: document.encoding, data: document.data)
+                tabs.append(t); activate(t)
+            } catch { showError("Cannot open file", error.localizedDescription); return }
         }
         if let line { jump = JumpRequest(url: u, line: line) }
     }
@@ -260,39 +261,116 @@ final class AppState: ObservableObject {
         if activeProjectRoot != before { refreshProject() }
     }
 
-    func save(_ t: EditorTab) {
-        guard let data = t.text.data(using: t.encoding) else { showError("Save failed", "Text cannot be encoded as \(t.encoding)."); return }
+    @discardableResult
+    func save(_ t: EditorTab) -> Bool {
+        guard t.isDirty else { return true }
+        guard let data = t.text.data(using: t.encoding) else {
+            showError("Save failed", "Text cannot be encoded. Use Save As to preserve a UTF-8 copy.")
+            return false
+        }
         do {
-            try data.write(to: t.url, options: .atomic)   // contents are written exactly as edited; nothing is reformatted
-            t.savedText = t.text; t.updateDirty(); t.missingOnDisk = false
-            t.diskDate = (try? FileManager.default.attributesOfItem(atPath: t.url.path))?[.modificationDate] as? Date
-        } catch { showError("Save failed", error.localizedDescription) }
+            try DocumentSafety.save(data, to: t.url, expected: t.savedData)
+            markSaved(t, data: data)
+            return true
+        } catch {
+            t.externalConflict = true
+            showError("Save failed", error.localizedDescription)
+            return false
+        }
     }
-    func saveActive() { if let t = activeTab { save(t) } }
-    func saveAll() { tabs.filter { $0.isDirty }.forEach(save) }
+
+    private func markSaved(_ t: EditorTab, data: Data) {
+        t.savedText = t.text; t.savedData = data; t.updateDirty()
+        t.missingOnDisk = false; t.externalConflict = false
+        t.diskDate = (try? FileManager.default.attributesOfItem(atPath: t.url.path))?[.modificationDate] as? Date
+    }
+
+    func saveActive() { if let t = activeTab { _ = save(t) } }
+    @discardableResult
+    func saveAll() -> Bool {
+        for t in tabs where t.isDirty { if !save(t) { return false } }
+        return true
+    }
+
+    func saveActiveAs() {
+        guard let t = activeTab else { return }
+        let panel = NSSavePanel()
+        panel.directoryURL = t.url.deletingLastPathComponent()
+        panel.nameFieldStringValue = t.url.deletingPathExtension().lastPathComponent + " copy" +
+            (t.url.pathExtension.isEmpty ? "" : "." + t.url.pathExtension)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            // Save As is a recovery operation: never overwrite an existing item.
+            let data = Data(t.text.utf8)
+            try data.write(to: url, options: .withoutOverwriting)
+            t.url = url.standardizedFileURL; t.encoding = .utf8
+            markSaved(t, data: data)
+            refreshTrees(selecting: t.url); refreshProject()
+        } catch { showError("Save As failed", error.localizedDescription) }
+    }
+
+    func reloadActiveFromDisk() {
+        guard let t = activeTab else { return }
+        if t.isDirty {
+            let prompt = NSAlert()
+            prompt.messageText = "Discard edits and reload?"
+            prompt.informativeText = t.title
+            prompt.addButton(withTitle: "Cancel")
+            prompt.addButton(withTitle: "Reload")
+            guard prompt.runModal() == .alertSecondButtonReturn else { return }
+        }
+        do {
+            let document = try DocumentSafety.read(t.url)
+            t.encoding = document.encoding; t.savedText = document.text
+            t.text = document.text; markSaved(t, data: document.data)
+        } catch { showError("Reload failed", error.localizedDescription) }
+    }
+
+    /// Synchronous confirmation also works during application termination.
+    /// A failed save cancels the entire close operation.
+    func confirmClosing(_ documents: [EditorTab], title: String) -> Bool {
+        let dirty = documents.filter(\.isDirty)
+        guard !dirty.isEmpty else { return true }
+        let prompt = NSAlert()
+        prompt.messageText = title
+        prompt.informativeText = "Unsaved changes: " + dirty.map(\.title).joined(separator: ", ")
+        prompt.addButton(withTitle: "Save")
+        prompt.addButton(withTitle: "Cancel")
+        prompt.addButton(withTitle: "Discard")
+        prompt.alertStyle = .warning
+        switch prompt.runModal() {
+        case .alertFirstButtonReturn:
+            for t in dirty { if !save(t) { return false } }
+            return true
+        case .alertThirdButtonReturn: return true
+        default: return false
+        }
+    }
 
     func close(_ t: EditorTab, force: Bool = false) {
-        func finish() {
-            guard let i = tabs.firstIndex(where: { $0.id == t.id }) else { return }
-            tabs.remove(at: i)
-            if activeTabID == t.id { activeTabID = tabs.isEmpty ? nil : tabs[min(i, tabs.count - 1)].id }
-        }
-        if t.isDirty && !force {
-            alert = AppAlert(title: "Save changes to \(t.title)?", message: "Your changes will be lost if you don't save them.", actions: [
-                AlertAction(title: "Save") { self.save(t); finish() },
-                AlertAction(title: "Don't Save", role: .destructive) { finish() },
-                AlertAction(title: "Cancel", role: .cancel)])
-        } else { finish() }
+        guard force || confirmClosing([t], title: "Close \(t.title)?") else { return }
+        guard let i = tabs.firstIndex(where: { $0.id == t.id }) else { return }
+        tabs.remove(at: i)
+        if activeTabID == t.id { activeTabID = tabs.isEmpty ? nil : tabs[min(i, tabs.count - 1)].id }
+        refreshProject()
     }
     func closeActive() { if let t = activeTab { close(t) } }
 
     func checkDiskChanges() {
         for t in tabs {
-            guard let d = (try? FileManager.default.attributesOfItem(atPath: t.url.path))?[.modificationDate] as? Date else { t.missingOnDisk = true; continue }
-            t.missingOnDisk = false
-            if let old = t.diskDate, d > old, !t.isDirty, let data = try? Data(contentsOf: t.url), let s = String(data: data, encoding: t.encoding) {
-                t.savedText = s; t.text = s; t.diskDate = d
+            guard FileManager.default.fileExists(atPath: t.url.path) else {
+                t.missingOnDisk = true; t.externalConflict = t.isDirty
+                continue
             }
+            t.missingOnDisk = false
+            guard let document = try? DocumentSafety.read(t.url) else { t.externalConflict = true; continue }
+            if document.data != t.savedData {
+                if t.isDirty { t.externalConflict = true }
+                else {
+                    t.encoding = document.encoding; t.savedText = document.text
+                    t.text = document.text; markSaved(t, data: document.data)
+                }
+            } else { t.externalConflict = false }
         }
     }
 
@@ -422,19 +500,19 @@ final class AppState: ObservableObject {
     }
 
     private func isSafeItemName(_ name: String) -> Bool {
-        guard !name.isEmpty, name != ".", name != ".." else { return false }
-        return !name.contains("/") && !name.contains("\\") && !name.contains(":")
+        DocumentSafety.validName(name)
     }
 
-    enum NewFileKind { case verilog, systemVerilog, testbench }
+    enum NewFileKind { case verilog, systemVerilog, testbench, text, header }
     func promptNewFile(_ kind: NewFileKind, in dir: URL? = nil) {
         guard let d = dir ?? targetDirectory(for: selection) else { showError("No folder", "Open a folder first."); return }
         let initial: String
-        switch kind { case .verilog: initial = "module_name.v"; case .systemVerilog: initial = "module_name.sv"; case .testbench: initial = "module_name_tb.v" }
-        sheet = .prompt(PromptRequest(title: "New \(kind == .testbench ? "Testbench" : kind == .systemVerilog ? "SystemVerilog File" : "Verilog File")",
+        switch kind { case .verilog: initial = "module_name.v"; case .systemVerilog: initial = "module_name.sv"; case .testbench: initial = "module_name_tb.v"; case .text: initial = "notes.txt"; case .header: initial = "definitions.vh" }
+        sheet = .prompt(PromptRequest(title: "New \(kind == .testbench ? "Testbench" : kind == .systemVerilog ? "SystemVerilog File" : kind == .text ? "Text File" : kind == .header ? "Header" : "Verilog File")",
                                       message: "Created in \(d.lastPathComponent)", initial: initial, confirmTitle: "Create") { name in
             guard self.isSafeItemName(name) else { self.showError("Invalid file name", "Use a single file name without path separators."); return }
             let url = d.appendingPathComponent(name)
+            guard self.roots.contains(where: { DocumentSafety.contains($0, d) }) else { self.showError("Create blocked", "The folder is outside the workspace."); return }
             guard !FileManager.default.fileExists(atPath: url.path) else { self.showError("Already exists", "\(name) already exists."); return }
             let base = ProjectTemplates.identifier((name as NSString).deletingPathExtension)
             let sv = url.pathExtension.lowercased() == "sv"
@@ -442,10 +520,11 @@ final class AppState: ObservableObject {
             switch kind {
             case .testbench:
                 body = "`timescale 1ns/1ps\n\nmodule \(base);\n    initial begin\n        $dumpfile(\"waveform.vcd\");\n        $dumpvars(0, \(base));\n        // stimulus here\n        #100 $finish;\n    end\nendmodule\n"
+            case .text, .header: body = ""
             default: body = ProjectTemplates.moduleSkeleton(base, systemVerilog: sv)
             }
             do {
-                try body.write(to: url, atomically: true, encoding: .utf8)
+                try Data(body.utf8).write(to: url, options: .withoutOverwriting)
                 self.refreshTrees(selecting: url)
                 self.openFile(url)
             }
@@ -457,6 +536,7 @@ final class AppState: ObservableObject {
         guard let d = dir ?? targetDirectory(for: selection) else { return }
         sheet = .prompt(PromptRequest(title: "New Folder", message: "Created in \(d.lastPathComponent)", initial: "folder", confirmTitle: "Create") { name in
             guard self.isSafeItemName(name) else { self.showError("Invalid folder name", "Use a single folder name without path separators."); return }
+            guard self.roots.contains(where: { DocumentSafety.contains($0, d) }) else { self.showError("Create blocked", "The folder is outside the workspace."); return }
             let folder = d.appendingPathComponent(name).standardizedFileURL
             guard !FileManager.default.fileExists(atPath: folder.path) else { self.showError("Already exists", "\(name) already exists."); return }
             do {
@@ -532,6 +612,10 @@ final class AppState: ObservableObject {
     private func move(_ urls: [URL], into dir: URL, preservingDestinationName: String?) {
         let fm = FileManager.default
         let destinationDirectory = dir.standardizedFileURL
+        guard roots.contains(where: { DocumentSafety.contains($0, destinationDirectory) }) else {
+            showError("Move blocked", "The destination is outside the open workspace.")
+            return
+        }
         var destinationIsDirectory: ObjCBool = false
         guard fm.fileExists(atPath: destinationDirectory.path, isDirectory: &destinationIsDirectory),
               destinationIsDirectory.boolValue else {
@@ -556,8 +640,13 @@ final class AppState: ObservableObject {
                 failures.append("\(source.lastPathComponent): source no longer exists")
                 continue
             }
+            guard roots.contains(where: { DocumentSafety.contains($0, source) }),
+                  !roots.contains(where: { DocumentSafety.contains(source, $0) }) else {
+                failures.append("\(source.lastPathComponent): use Import to copy external items; workspace roots cannot be moved")
+                continue
+            }
             guard sourcePath != destinationPath else { continue }
-            if destinationPath.hasPrefix(sourcePath + "/") {
+            if DocumentSafety.contains(source, destinationDirectory) {
                 failures.append("\(source.lastPathComponent): cannot move a folder into itself")
                 continue
             }
@@ -594,6 +683,8 @@ final class AppState: ObservableObject {
     }
 
     func duplicate(_ url: URL) {
+        guard roots.contains(where: { DocumentSafety.contains($0, url) }),
+              !roots.contains(where: { DocumentSafety.contains(url, $0) }) else { showError("Duplicate blocked", "Select an item inside the workspace."); return }
         let ext = url.pathExtension, base = url.deletingPathExtension().lastPathComponent
         var n = 1; var dest: URL
         repeat { dest = url.deletingLastPathComponent().appendingPathComponent("\(base) copy\(n > 1 ? " \(n)" : "")" + (ext.isEmpty ? "" : ".\(ext)")); n += 1 }
@@ -607,6 +698,11 @@ final class AppState: ObservableObject {
 
     func confirmDelete(_ url: URL, permanently: Bool = false) {
         let target = url.standardizedFileURL
+        guard roots.contains(where: { DocumentSafety.contains($0, target) }),
+              !roots.contains(where: { DocumentSafety.contains(target, $0) }) else {
+            showError("Delete blocked", "Workspace roots and items outside the workspace cannot be deleted here.")
+            return
+        }
         let title = target.lastPathComponent
         let affectedTabs = tabs.filter { tab in
             let path = tab.url.standardizedFileURL.path
@@ -649,6 +745,11 @@ final class AppState: ObservableObject {
         let fm = FileManager.default
         let targetPath = target.standardizedFileURL.path
 
+        guard roots.contains(where: { DocumentSafety.contains($0, target) }),
+              !roots.contains(where: { DocumentSafety.contains(target, $0) }) else {
+            showError("Delete blocked", "The item is no longer safely inside the workspace.")
+            return
+        }
         guard fm.fileExists(atPath: targetPath) else {
             showError("Delete failed", "The selected item no longer exists.")
             refreshTrees()
@@ -691,6 +792,31 @@ final class AppState: ObservableObject {
             )
             refreshTrees()
         }
+    }
+
+    func importFiles(into dir: URL? = nil) {
+        guard let destination = dir ?? targetDirectory(for: fileOperationTarget),
+              roots.contains(where: { DocumentSafety.contains($0, destination) }) else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true; panel.canChooseFiles = true; panel.allowsMultipleSelection = true
+        panel.prompt = "Import Copies"
+        guard panel.runModal() == .OK else { return }
+        copyFiles(panel.urls, into: destination)
+    }
+
+    func copyFiles(_ urls: [URL], into dir: URL) {
+        guard roots.contains(where: { DocumentSafety.contains($0, dir) }) else {
+            showError("Copy blocked", "Destination must be inside the workspace."); return
+        }
+        var errors: [String] = []
+        for source in urls {
+            guard !DocumentSafety.contains(source, dir) else { errors.append("Cannot copy a folder into itself."); continue }
+            let destination = dir.appendingPathComponent(source.lastPathComponent)
+            do { try FileManager.default.copyItem(at: source, to: destination) }
+            catch { errors.append("\(source.lastPathComponent): \(error.localizedDescription)") }
+        }
+        refreshTrees()
+        if !errors.isEmpty { showError("Some copies failed", errors.joined(separator: "\n")) }
     }
 
     func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }

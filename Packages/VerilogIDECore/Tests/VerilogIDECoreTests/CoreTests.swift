@@ -270,4 +270,29 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(text.contains("[timeend] 165000"))
         XCTAssertTrue(text.contains("*-15."), text)
     }
+    func testDocumentSafetyRejectsExternalChangeAndBinary() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let file = root.appendingPathComponent("rtl.v")
+        let original = Data("module rtl; endmodule\n".utf8)
+        try original.write(to: file)
+        let document = try DocumentSafety.read(file)
+        XCTAssertEqual(document.data, original)
+        try DocumentSafety.save(Data("new\n".utf8), to: file, expected: original)
+        XCTAssertThrowsError(try DocumentSafety.save(original, to: file, expected: original))
+        XCTAssertEqual(try Data(contentsOf: file), Data("new\n".utf8))
+        let alias = root.appendingPathComponent("alias.v")
+        try fm.createSymbolicLink(at: alias, withDestinationURL: file)
+        XCTAssertThrowsError(try DocumentSafety.save(original, to: alias, expected: Data("new\n".utf8)))
+        let binary = root.appendingPathComponent("binary")
+        try Data([0, 1, 2]).write(to: binary)
+        XCTAssertThrowsError(try DocumentSafety.read(binary))
+        XCTAssertFalse(DocumentSafety.validName("../bad"))
+        XCTAssertFalse(DocumentSafety.validName("bad\nname"))
+        XCTAssertTrue(DocumentSafety.validName("notes.txt"))
+        XCTAssertTrue(DocumentSafety.contains(root, file))
+        XCTAssertFalse(DocumentSafety.contains(root, URL(fileURLWithPath: root.path + "-other/x")))
+    }
 }

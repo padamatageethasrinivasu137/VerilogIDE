@@ -65,10 +65,13 @@ final class EditorTab: ObservableObject, Identifiable {
     @Published var isDirty = false
     @Published var missingOnDisk = false
     var savedText: String
-    let encoding: String.Encoding
+    var savedData: Data
+    @Published var externalConflict = false
+    var encoding: String.Encoding
     var diskDate: Date?
-    init(url: URL, text: String, encoding: String.Encoding) {
+    init(url: URL, text: String, encoding: String.Encoding, data: Data? = nil) {
         self.url = url; self.savedText = text; self.text = text; self.encoding = encoding
+        self.savedData = data ?? text.data(using: encoding) ?? Data()
         diskDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }
     func updateDirty() {

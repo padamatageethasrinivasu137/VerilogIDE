@@ -236,6 +236,9 @@ struct FileRow: View {
                 Button("New Testbench…") {
                     app.promptNewFile(.testbench, in: directory)
                 }
+                Button("New Text File…") { app.promptNewFile(.text, in: directory) }
+                Button("New Header…") { app.promptNewFile(.header, in: directory) }
+                Button("Import Copies…") { app.importFiles(into: directory) }
 
                 Button("New Folder…") {
                     app.promptNewFolder(in: directory)
@@ -276,7 +279,10 @@ struct FileRow: View {
             row
                 .simultaneousGesture(TapGesture().onEnded { sidebarFocused = true })
                 .dropDestination(for: URL.self) { urls, _ in
-                    app.move(urls, into: node.url)
+                    let internalItems = urls.filter { url in app.roots.contains { DocumentSafety.contains($0, url) } }
+                    let externalItems = urls.filter { !internalItems.contains($0) }
+                    if !internalItems.isEmpty { app.move(internalItems, into: node.url) }
+                    if !externalItems.isEmpty { app.copyFiles(externalItems, into: node.url) }
                     return true
                 }
         } else {
@@ -317,6 +323,7 @@ struct TabItem: View {
         HStack(spacing: 6) {
             Image(systemName: "doc.text").font(.caption).foregroundStyle(.secondary)
             Text(tab.title).font(.callout).strikethrough(tab.missingOnDisk)
+            if tab.externalConflict { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help("Disk version changed; Save As or Reload from Disk") }
             ZStack {
                 if tab.isDirty && !hover { Circle().fill(.secondary).frame(width: 7, height: 7) }
                 else { Button { app.close(tab) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }.buttonStyle(.plain).opacity(hover || active ? 1 : 0) }
@@ -533,7 +540,6 @@ struct PlainTextEditor: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: PlainTextEditor
         private var highlightWork: DispatchWorkItem?
-        private var textChangeWork: DispatchWorkItem?
         private var findUpdateWork: DispatchWorkItem?
         var lastJumpToken: UUID?
         private var fontKeyMonitor: Any?
@@ -1122,25 +1128,8 @@ struct PlainTextEditor: NSViewRepresentable {
                 return
             }
 
-            let newText = tv.string
-
-            textChangeWork?.cancel()
-
-            let work = DispatchWorkItem { [weak self, weak tv] in
-                guard let self, let tv else { return }
-
-                guard tv.string == newText else { return }
-
-                if self.parent.text != newText {
-                    self.parent.text = newText
-                }
-
-                self.textChangeWork = nil
-            }
-
-            textChangeWork = work
-            DispatchQueue.main.async(execute: work)
-
+            // Text must reach the document synchronously before Save, Run or close.
+            if parent.text != tv.string { parent.text = tv.string }
             scheduleHighlight(in: tv)
         }
 

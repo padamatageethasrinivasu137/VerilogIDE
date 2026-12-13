@@ -141,7 +141,7 @@ struct CodeEditor: NSViewRepresentable {
         Coordinator(self)
     }
 
-    func makeNSView(context: Context) -> NSScrollView {
+    func makeNSView(context: Context) -> NSView {
         let scroll = NSTextView.scrollableTextView()
 
         scroll.borderType = .noBorder
@@ -149,9 +149,10 @@ struct CodeEditor: NSViewRepresentable {
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
 
-        guard let tv = scroll.documentView as? NSTextView else {
-            preconditionFailure("NSTextView creation failed")
-        }
+        // E06/E09/E10 verified explicit TextKit 1 on the owner Mac.
+        // Our syntax and find engines already use NSLayoutManager.
+        let tv = NSTextView(usingTextLayoutManager: false)
+        scroll.documentView = tv
 
         tv.delegate = context.coordinator
         context.coordinator.installFontShortcuts(for: tv)
@@ -193,9 +194,10 @@ struct CodeEditor: NSViewRepresentable {
 
         tv.textContainer?.widthTracksTextView = true
         configureWrapping(tv, scroll: scroll)
-        scroll.verticalRulerView = LineNumberRuler(scrollView: scroll, textView: tv)
-        scroll.hasVerticalRuler = true
-        scroll.rulersVisible = true
+        let gutter = EditorLineGutter(scroll: scroll, editor: tv)
+        let host = EditorGutterHost(scroll: scroll, gutter: gutter)
+        context.coordinator.scroll = scroll
+        context.coordinator.gutter = gutter
         context.coordinator.lastActive = isActive
         context.coordinator.lineMap = EditorLineMap(text)
 
@@ -209,11 +211,12 @@ struct CodeEditor: NSViewRepresentable {
             }
         }
 
-        return scroll
+        return host
     }
 
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let tv = scroll.documentView as? NSTextView else {
+    func updateNSView(_ host: NSView, context: Context) {
+        guard let scroll = context.coordinator.scroll,
+              let tv = scroll.documentView as? NSTextView else {
             return
         }
 
@@ -227,7 +230,7 @@ struct CodeEditor: NSViewRepresentable {
             tv.setSelectedRange(NSRange(location: start, length: min(previous.length, limit - start)))
             context.coordinator.documentUndo.removeAllActions()
             context.coordinator.lineMap = EditorLineMap(text)
-            (scroll.verticalRulerView as? LineNumberRuler)?.invalidateLines()
+            context.coordinator.gutter?.invalidateLines()
             context.coordinator.highlight(in: tv)
         }
 
@@ -251,7 +254,7 @@ struct CodeEditor: NSViewRepresentable {
                 if context.coordinator.parent.isActive { tv.window?.makeFirstResponder(tv) }
             }
         }
-        (scroll.verticalRulerView as? LineNumberRuler)?.needsDisplay = true
+        context.coordinator.gutter?.needsDisplay = true
         if !isActive { return }
 
         context.coordinator.scheduleFindUpdate(
@@ -281,6 +284,8 @@ struct CodeEditor: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         let documentUndo = UndoManager()
+        weak var scroll: NSScrollView?
+        weak var gutter: EditorLineGutter?
         var lastActive = false
         var lineMap = EditorLineMap("")
         func undoManager(for view: NSTextView) -> UndoManager? { documentUndo }
@@ -897,7 +902,7 @@ struct CodeEditor: NSViewRepresentable {
             // Text must reach the document synchronously before Save, Run or close.
             if parent.text != tv.string { parent.text = tv.string }
             lineMap = EditorLineMap(tv.string)
-            (tv.enclosingScrollView?.verticalRulerView as? LineNumberRuler)?.invalidateLines()
+            // The shared gutter observes NSText.didChangeNotification directly.
             publishCursor(tv)
             scheduleHighlight(in: tv)
         }
@@ -956,6 +961,7 @@ struct CodeEditor: NSViewRepresentable {
     }
 }
 
+// Historical failing ruler retained only for diagnostic experiments E03/E05/E07/E08.
 final class LineNumberRuler: NSRulerView {
     weak var textView: NSTextView?
     private var lineStarts: [Int] = [0]
@@ -1006,3 +1012,110 @@ final class LineNumberRuler: NSRulerView {
         if extra.height > 0 { draw(lineStarts.count, extra) }
     }
 }
+
+/// The production gutter is a sibling of the scroll view, never an NSRulerView.
+/// Keep the proven TextKit 1 engine and use its actual visual line fragments.
+/// Drawing is explicitly clipped even if the system does not clip NSViews.
+final class EditorLineGutter: NSView {
+    private weak var editor: NSTextView?
+    private weak var scroller: NSScrollView?
+    private var lineMap: EditorLineMap
+
+    override var isFlipped: Bool { true }
+
+    init(scroll: NSScrollView, editor: NSTextView) {
+        self.editor = editor
+        self.scroller = scroll
+        self.lineMap = EditorLineMap(editor.string)
+        super.init(frame: .zero)
+        scroll.contentView.postsBoundsChangedNotifications = true
+        scroll.contentView.postsFrameChangedNotifications = true
+        editor.postsFrameChangedNotifications = true
+        let nc = NotificationCenter.default
+        nc.addObserver(self, selector: #selector(invalidateGeometry(_:)), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        nc.addObserver(self, selector: #selector(invalidateGeometry(_:)), name: NSView.frameDidChangeNotification, object: scroll.contentView)
+        nc.addObserver(self, selector: #selector(invalidateGeometry(_:)), name: NSView.frameDidChangeNotification, object: editor)
+        nc.addObserver(self, selector: #selector(invalidateText(_:)), name: NSText.didChangeNotification, object: editor)
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    @objc private func invalidateGeometry(_ note: Notification) { needsDisplay = true }
+    @objc private func invalidateText(_ note: Notification) { invalidateLines() }
+
+    /// Also called for programmatic disk reloads, which may not emit didChange.
+    func invalidateLines() {
+        lineMap = EditorLineMap(editor?.string ?? "")
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSBezierPath(rect: bounds).addClip()
+        NSColor.controlBackgroundColor.setFill()
+        dirtyRect.intersection(bounds).fill()
+        NSColor.separatorColor.setFill()
+        NSRect(x: bounds.maxX - 1, y: bounds.minY, width: 1, height: bounds.height).fill()
+        guard let tv = editor, let scroll = scroller,
+              tv.window != nil, tv.window === window,
+              tv.textLayoutManager == nil,
+              let lm = tv.layoutManager, let tc = tv.textContainer,
+              scroll.contentSize.width > 0, bounds.height > 0 else { return }
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular),
+            .foregroundColor: NSColor.secondaryLabelColor
+        ]
+        let origin = tv.textContainerOrigin
+        let visible = tv.visibleRect.offsetBy(dx: -origin.x, dy: -origin.y)
+        func drawNumber(_ number: Int, fragment: NSRect) {
+            let label = "\(number)" as NSString
+            let size = label.size(withAttributes: attrs)
+            let center = tv.convert(NSPoint(x: 0, y: fragment.midY + origin.y), to: self).y
+            let y = center - size.height / 2
+            guard y + size.height >= bounds.minY, y <= bounds.maxY else { return }
+            label.draw(at: NSPoint(x: bounds.maxX - size.width - 8, y: y), withAttributes: attrs)
+        }
+        if tv.string.isEmpty {
+            drawNumber(1, fragment: NSRect(x: 0, y: 0, width: 0, height: lm.defaultLineHeight(for: tv.font ?? .monospacedSystemFont(ofSize: 13, weight: .regular))))
+            return
+        }
+        let glyphs = lm.glyphRange(forBoundingRect: visible, in: tc)
+        lm.enumerateLineFragments(forGlyphRange: glyphs) { rect, _, _, glyphRange, _ in
+            guard glyphRange.length > 0 else { return }
+            let character = lm.characterIndexForGlyph(at: glyphRange.location)
+            let position = self.lineMap.position(at: character)
+            if position.column == 1 { drawNumber(position.line, fragment: rect) }
+        }
+        if lm.extraLineFragmentTextContainer === tc,
+           lm.extraLineFragmentRect.height > 0,
+           lineMap.starts.last == lineMap.length {
+            drawNumber(lineMap.starts.count, fragment: lm.extraLineFragmentRect)
+        }
+    }
+}
+
+/// Non-overlapping constraints reserve the gutter's own 48 points.
+/// Shared by the production editor and diagnostic experiments E09/E10.
+final class EditorGutterHost: NSView {
+    init(scroll: NSScrollView, gutter: EditorLineGutter) {
+        super.init(frame: .zero)
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        gutter.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(gutter)
+        addSubview(scroll)
+        NSLayoutConstraint.activate([
+            gutter.leadingAnchor.constraint(equalTo: leadingAnchor),
+            gutter.topAnchor.constraint(equalTo: topAnchor),
+            gutter.bottomAnchor.constraint(equalTo: bottomAnchor),
+            gutter.widthAnchor.constraint(equalToConstant: 48),
+            scroll.leadingAnchor.constraint(equalTo: gutter.trailingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+    }
+    required init?(coder: NSCoder) { nil }
+}
+

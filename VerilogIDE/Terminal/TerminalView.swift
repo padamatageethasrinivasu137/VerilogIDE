@@ -198,23 +198,52 @@ final class PTYSession: ObservableObject, Identifiable, TerminalViewDelegate {
     }
 
     // MARK: SwiftTerm terminal delegate
-    func sizeChanged(source: SwiftTerm.TerminalView, newCols: Int, newRows: Int) {
-        guard master >= 0, newCols > 0, newRows > 0 else { return }
-        var size = winsize(ws_row: UInt16(clamping: newRows), ws_col: UInt16(clamping: newCols),
+    // The pinned SwiftTerm protocol predates actor isolation. Keep its
+    // witnesses nonisolated, but never touch PTY or AppKit state outside
+    // the main actor. AppKit input and our main-queue feed normally call
+    // synchronously; an unexpected background callback queues only values.
+    private nonisolated func onDelegateMainActor(_ action: @escaping @MainActor @Sendable (PTYSession) -> Void) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { action(self) }
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                action(self)
+            }
+        }
+    }
+
+    nonisolated func sizeChanged(source: SwiftTerm.TerminalView, newCols: Int, newRows: Int) {
+        onDelegateMainActor { session in
+            session.resizePTY(cols: newCols, rows: newRows)
+        }
+    }
+
+    private func resizePTY(cols: Int, rows: Int) {
+        guard master >= 0, !closing, !exited, cols > 0, rows > 0 else { return }
+        var size = winsize(ws_row: UInt16(clamping: rows), ws_col: UInt16(clamping: cols),
                            ws_xpixel: 0, ws_ypixel: 0)
         _ = ioctl(master, 0x80087467 /* Darwin TIOCSWINSZ */, &size)
     }
-    func send(source: SwiftTerm.TerminalView, data: ArraySlice<UInt8>) { write(data) }
-    func setTerminalTitle(source: SwiftTerm.TerminalView, title: String) {}
-    func hostCurrentDirectoryUpdate(source: SwiftTerm.TerminalView, directory: String?) {}
-    func scrolled(source: SwiftTerm.TerminalView, position: Double) {}
-    func rangeChanged(source: SwiftTerm.TerminalView, startY: Int, endY: Int) {}
-    func bell(source: SwiftTerm.TerminalView) { NSSound.beep() }
+
+    nonisolated func send(source: SwiftTerm.TerminalView, data: ArraySlice<UInt8>) {
+        onDelegateMainActor { session in session.write(data) }
+    }
+    nonisolated func setTerminalTitle(source: SwiftTerm.TerminalView, title: String) {}
+    nonisolated func hostCurrentDirectoryUpdate(source: SwiftTerm.TerminalView, directory: String?) {}
+    nonisolated func scrolled(source: SwiftTerm.TerminalView, position: Double) {}
+    nonisolated func rangeChanged(source: SwiftTerm.TerminalView, startY: Int, endY: Int) {}
+    nonisolated func bell(source: SwiftTerm.TerminalView) {
+        onDelegateMainActor { session in
+            guard !session.closing, !session.exited else { return }
+            NSSound.beep()
+        }
+    }
     // Terminal escape sequences are not trusted to modify the host clipboard.
     // User-initiated copy/paste remains the native SwiftTerm implementation.
-    func clipboardCopy(source: SwiftTerm.TerminalView, content: Data) {}
-    func iTermContent(source: SwiftTerm.TerminalView, content: ArraySlice<UInt8>) {}
-    func requestOpenLink(source: SwiftTerm.TerminalView, link: String, params: [String: String]) {}
+    nonisolated func clipboardCopy(source: SwiftTerm.TerminalView, content: Data) {}
+    nonisolated func iTermContent(source: SwiftTerm.TerminalView, content: ArraySlice<UInt8>) {}
+    nonisolated func requestOpenLink(source: SwiftTerm.TerminalView, link: String, params: [String: String]) {}
 }
 
 struct TerminalGroup: Identifiable { let id = UUID(); var sessions: [PTYSession]; var title: String }

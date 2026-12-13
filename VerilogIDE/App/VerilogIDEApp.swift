@@ -124,6 +124,9 @@ struct VerilogIDEApp: App {
                     if let groupID = app.terminals.focusedGroupID { app.terminals.copyAll(in: groupID) }
                 }.keyboardShortcut("c", modifiers: [.command, .shift]).disabled(!app.terminals.hasFocusedSession)
             }
+            CommandMenu("Diagnostics") {
+                Button("Editor Rendering Lab…") { EditorRenderingLab.show() }
+            }
             CommandMenu("Go") {
                 Button("Command Palette…") { app.showPalette = true }.keyboardShortcut("p", modifiers: [.command, .shift])
                 Button("Find in Files") { app.bottomTab = .search; app.showBottomPanel = true }.keyboardShortcut("f", modifiers: [.command, .shift])

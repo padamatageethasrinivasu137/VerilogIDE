@@ -40,6 +40,7 @@ Baseline: 840a338, 2026-12-13. P00 manual acceptance pending; P01 implementation
 - [ ] ED-08 Go-to-line, file search and diagnostics jump to correct source range (including final empty line).
 - [ ] ED-09 Horizontal scrolling/wrap preference, font resizing, tabs and large-file rendering performance.
 - [ ] ED-10 Focus/shortcuts correct when switching editor, sidebar, terminal, find bar and sheets.
+- [ ] ED-11 P0 blank editor with line numbers: run isolated rendering experiments E01–E08, record actual visibility and layout snapshots on owner Mac; identify root cause and regression before production fix.
 - [ ] P02-GATE Actual editor UI verification + regression tests, including prior blank-editor failure.
 
 ## P03 — native terminal

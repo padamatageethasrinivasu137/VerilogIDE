@@ -717,12 +717,7 @@ final class AppState: ObservableObject {
 
         var moved: [(URL, URL)] = []
         var failures: [String] = []
-        let candidates = urls.map(\.standardizedFileURL)
-        let filtered = candidates.filter { candidate in
-            !candidates.contains { other in
-                other != candidate && candidate.path.hasPrefix(other.path + "/")
-            }
-        }
+        let filtered = WorkspaceTransfer.topLevel(urls)
 
         for source in filtered {
             let sourcePath = source.path
@@ -744,14 +739,10 @@ final class AppState: ObservableObject {
 
             let destinationName = preservingDestinationName ?? source.lastPathComponent
             let destination = destinationDirectory.appendingPathComponent(destinationName).standardizedFileURL
-            guard destination != source else { continue }
-            guard !fm.fileExists(atPath: destination.path) else {
-                failures.append("\(source.lastPathComponent): an item named \(destination.lastPathComponent) already exists")
-                continue
-            }
+            guard destination.path != source.path else { continue }
 
             do {
-                try fm.moveItem(at: source, to: destination)
+                try WorkspaceTransfer.move(source, to: destination)
                 moved.append((source, destination))
                 applyPathRemap(from: source, to: destination)
             } catch {
@@ -761,6 +752,7 @@ final class AppState: ObservableObject {
 
         guard !moved.isEmpty else {
             if !failures.isEmpty { showError("Move failed", failures.joined(separator: "\n")) }
+            refreshTrees(); checkDiskChanges()
             return
         }
 
@@ -779,12 +771,8 @@ final class AppState: ObservableObject {
     func duplicate(_ url: URL) {
         guard roots.contains(where: { DocumentSafety.contains($0, url) }),
               !roots.contains(where: { DocumentSafety.contains(url, $0) }) else { showError("Duplicate blocked", "Select an item inside the workspace."); return }
-        let ext = url.pathExtension, base = url.deletingPathExtension().lastPathComponent
-        var n = 1; var dest: URL
-        repeat { dest = url.deletingLastPathComponent().appendingPathComponent("\(base) copy\(n > 1 ? " \(n)" : "")" + (ext.isEmpty ? "" : ".\(ext)")); n += 1 }
-        while FileManager.default.fileExists(atPath: dest.path)
         do {
-            try FileManager.default.copyItem(at: url, to: dest)
+            let dest = try WorkspaceTransfer.copy(url, into: url.deletingLastPathComponent(), alwaysDuplicate: true)
             refreshTrees(selecting: dest)
             statusText = "Duplicated \(dest.lastPathComponent)"
         } catch { showError("Duplicate failed", error.localizedDescription) }
@@ -902,14 +890,15 @@ final class AppState: ObservableObject {
         guard roots.contains(where: { DocumentSafety.contains($0, dir) }) else {
             showError("Copy blocked", "Destination must be inside the workspace."); return
         }
+        var copies: [URL] = []
         var errors: [String] = []
-        for source in urls {
-            guard !DocumentSafety.contains(source, dir) else { errors.append("Cannot copy a folder into itself."); continue }
-            let destination = dir.appendingPathComponent(source.lastPathComponent)
-            do { try FileManager.default.copyItem(at: source, to: destination) }
+        for source in WorkspaceTransfer.topLevel(urls) {
+            do { copies.append(try WorkspaceTransfer.copy(source, into: dir)) }
             catch { errors.append("\(source.lastPathComponent): \(error.localizedDescription)") }
         }
+        if !copies.isEmpty { expandedDirectories.insert(dir.standardizedFileURL) }
         refreshTrees()
+        if !copies.isEmpty { statusText = "Copied \(copies.count) item(s) from disk" }
         if !errors.isEmpty { showError("Some copies failed", errors.joined(separator: "\n")) }
     }
 

@@ -356,4 +356,33 @@ final class CoreTests: XCTestCase {
         try fm.removeItem(at: renamedFolder.appendingPathComponent("mux3.v"))
         XCTAssertEqual(WorkspaceFileNode.load(root).visibleRows(expandedDirectories: [src, renamedFolder]).map(\.node.name), ["src", "renamed"])
     }
+    func testWorkspaceTransferCollisionAndCaseRename() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let src = root.appendingPathComponent("src", isDirectory: true)
+        let dst = root.appendingPathComponent("dst", isDirectory: true)
+        try fm.createDirectory(at: src, withIntermediateDirectories: true)
+        try fm.createDirectory(at: dst, withIntermediateDirectories: true)
+        let original = src.appendingPathComponent("mux.v")
+        let collision = dst.appendingPathComponent("mux.v")
+        try Data("original".utf8).write(to: original)
+        try Data("keep me".utf8).write(to: collision)
+        XCTAssertEqual(WorkspaceTransfer.topLevel([original, src, original]).map(\.path), [src.path])
+        XCTAssertEqual(try WorkspaceTransfer.copy(original, into: dst).lastPathComponent, "mux copy.v")
+        XCTAssertEqual(try WorkspaceTransfer.copy(original, into: dst).lastPathComponent, "mux copy 2.v")
+        XCTAssertEqual(try String(contentsOf: collision, encoding: .utf8), "keep me")
+        XCTAssertThrowsError(try WorkspaceTransfer.move(original, to: collision))
+        XCTAssertEqual(try String(contentsOf: original, encoding: .utf8), "original")
+        XCTAssertThrowsError(try WorkspaceTransfer.copy(src, into: src))
+        let renamed = src.appendingPathComponent("MUX.v")
+        try WorkspaceTransfer.move(original, to: renamed)
+        XCTAssertTrue(try fm.contentsOfDirectory(atPath: src.path).contains("MUX.v"))
+        XCTAssertFalse(try fm.contentsOfDirectory(atPath: src.path).contains("mux.v"))
+        XCTAssertEqual(try String(contentsOf: renamed, encoding: .utf8), "original")
+        let link = src.appendingPathComponent("link.v")
+        try fm.createSymbolicLink(at: link, withDestinationURL: collision)
+        XCTAssertThrowsError(try WorkspaceTransfer.identity(link))
+        XCTAssertThrowsError(try WorkspaceTransfer.copy(link, into: dst))
+    }
 }

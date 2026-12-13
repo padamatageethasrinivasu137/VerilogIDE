@@ -126,13 +126,13 @@ struct SidebarView: View {
                   keyPress.modifiers.contains(.command) else { return .ignored }
 
             let permanently = keyPress.modifiers.contains(.option)
-            app.confirmDelete(selected, permanently: permanently)
+            app.requestSidebarFileAction(.delete(permanently: permanently), for: selected)
             return .handled
         }
         .onKeyPress(.return, phases: .down) { _ in
             guard sidebarFocused, let selected = app.selection,
                   FileManager.default.fileExists(atPath: selected.path) else { return .ignored }
-            app.promptRename(selected)
+            app.requestSidebarFileAction(.rename, for: selected)
             return .handled
         }
     }

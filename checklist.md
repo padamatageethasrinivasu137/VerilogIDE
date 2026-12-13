@@ -106,3 +106,5 @@ Next: verify BASE-04/05/06 and SCOPE-01/02 on macOS; P00 remains open. Do not ch
 - [ ] TERM-09 SwiftTerm delegate concurrency compatibility: explicit nonisolated witnesses, main-actor value-only bridge; focused Swift 6 probe passed, native warning and terminal behavior retest pending.
 
 - [ ] UI-07 Status bar separate from panel viewport; final simulation log row visible; verify narrow/wide windows, collapse/reopen, all seven panel tabs and terminal pane resize.
+
+- [ ] FS-10 Sidebar keyboard Rename/Trash/Permanent Delete confirmation outside view update; verify runtime breakpoint, dialog cancellation, rapid selection, and no duplicate dialog (P0).

@@ -399,6 +399,37 @@ final class AppState: ObservableObject {
         }
     }
 
+    enum SidebarFileAction {
+        case rename
+        case delete(permanently: Bool)
+    }
+
+    /// A SwiftUI keyboard callback can run during a view update. Queue the
+    /// dialog request, not the filesystem mutation. Reject stale selections
+    /// and avoid replacing an already presented sheet or alert.
+    func requestSidebarFileAction(_ action: SidebarFileAction, for url: URL) {
+        let target = url.standardizedFileURL
+        let revision = selectionRevision
+        let selectionRequest = sidebarSelectionRequest
+        DispatchQueue.main.async { [weak self] in
+            guard let self,
+                  self.selectionRevision == revision,
+                  self.sidebarSelectionRequest == selectionRequest,
+                  self.selection?.standardizedFileURL == target,
+                  self.sheet == nil, self.alert == nil, !self.showPalette,
+                  FileManager.default.fileExists(atPath: target.path),
+                  self.roots.contains(where: { DocumentSafety.contains($0, target) }),
+                  !self.roots.contains(where: { DocumentSafety.contains(target, $0) }) else { return }
+
+            switch action {
+            case .rename:
+                self.promptRename(target)
+            case .delete(let permanently):
+                self.confirmDelete(target, permanently: permanently)
+            }
+        }
+    }
+
     func selectionChanged(_ url: URL) {
         var isDir: ObjCBool = false
         if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue { openFile(url) }

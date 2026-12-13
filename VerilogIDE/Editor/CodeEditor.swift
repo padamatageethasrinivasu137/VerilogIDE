@@ -131,6 +131,7 @@ struct CodeEditor: NSViewRepresentable {
     @Binding var replaceAllRevision: Int
     var jumpRequest: JumpRequest?
     var isActive = true
+    var focusRequest: UUID? = nil
     var isHDL = true
     var wrapsLines = true
     var onCursor: ((Int, Int) -> Void)? = nil
@@ -199,14 +200,17 @@ struct CodeEditor: NSViewRepresentable {
         context.coordinator.scroll = scroll
         context.coordinator.gutter = gutter
         context.coordinator.lastActive = isActive
+        context.coordinator.lastFocusRequest = isActive ? focusRequest : nil
         context.coordinator.lineMap = EditorLineMap(text)
+        let request = focusRequest
 
         DispatchQueue.main.async {
             context.coordinator.highlight(in: tv)
-            // Opening a file should put keyboard focus in the editor, not leave
-            // it trapped in the sidebar's selection list.
-            if context.coordinator.parent.isActive, let window = tv.window {
-                window.makeFirstResponder(tv)
+            if context.coordinator.parent.isActive {
+                if let request, context.coordinator.parent.focusRequest == request,
+                   !context.coordinator.parent.findPresented {
+                    tv.window?.makeFirstResponder(tv)
+                }
                 context.coordinator.publishCursor(tv)
             }
         }
@@ -237,10 +241,17 @@ struct CodeEditor: NSViewRepresentable {
         if tv.font != font { tv.font = font }
         if tv.textContainer?.widthTracksTextView != wrapsLines { configureWrapping(tv, scroll: scroll) }
 
-        if isActive && !context.coordinator.lastActive {
+        let becameActive = isActive && !context.coordinator.lastActive
+        let requestedFocus = isActive && focusRequest != nil && focusRequest != context.coordinator.lastFocusRequest
+        context.coordinator.lastFocusRequest = isActive ? focusRequest : nil
+        if becameActive || requestedFocus {
+            let request = requestedFocus ? focusRequest : nil
             DispatchQueue.main.async {
                 guard context.coordinator.parent.isActive else { return }
-                if !context.coordinator.parent.findPresented { tv.window?.makeFirstResponder(tv) }
+                if let request, context.coordinator.parent.focusRequest == request,
+                   !context.coordinator.parent.findPresented {
+                    tv.window?.makeFirstResponder(tv)
+                }
                 context.coordinator.publishCursor(tv)
             }
         }
@@ -251,7 +262,8 @@ struct CodeEditor: NSViewRepresentable {
             tv.scrollRangeToVisible(range)
             context.coordinator.lastJumpToken = request.token
             DispatchQueue.main.async {
-                if context.coordinator.parent.isActive { tv.window?.makeFirstResponder(tv) }
+                if context.coordinator.parent.isActive,
+                   context.coordinator.parent.focusRequest != nil { tv.window?.makeFirstResponder(tv) }
             }
         }
         context.coordinator.gutter?.needsDisplay = true
@@ -287,6 +299,7 @@ struct CodeEditor: NSViewRepresentable {
         weak var scroll: NSScrollView?
         weak var gutter: EditorLineGutter?
         var lastActive = false
+        var lastFocusRequest: UUID?
         var lineMap = EditorLineMap("")
         func undoManager(for view: NSTextView) -> UndoManager? { documentUndo }
         func publishCursor(_ view: NSTextView) {

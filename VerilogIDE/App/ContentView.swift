@@ -5,14 +5,64 @@ import VerilogIDECore
 
 struct ContentView: View {
     @EnvironmentObject var app: AppState
+    @AppStorage("workspace.sidebarVisible") private var sidebarVisible = true
+    @AppStorage("workspace.sidebarWidth") private var preferredSidebarWidth = 260.0
+    @GestureState private var sidebarDrag: CGFloat = 0
+
+    private func boundedSidebarWidth(_ width: CGFloat, available: CGFloat) -> CGFloat {
+        let upper = max(0, min(420, available - 440))
+        return min(upper, max(min(210, upper), width))
+    }
+
     var body: some View {
-        NavigationSplitView(columnVisibility: $app.columnVisibility) {
-            SidebarView().navigationSplitViewColumnWidth(min: 210, ideal: 260, max: 420)
-        } detail: {
-            WorkspaceDetail()
+        GeometryReader { geometry in
+            let resting = boundedSidebarWidth(CGFloat(preferredSidebarWidth), available: geometry.size.width)
+            let width = boundedSidebarWidth(resting + sidebarDrag, available: geometry.size.width)
+            HStack(spacing: 0) {
+                // Keep the explorer mounted and clip its own viewport. Only
+                // the content split changes; the window toolbar is outside it.
+                SidebarHost(app: app, contentWidth: width, isVisible: sidebarVisible)
+                    .frame(width: sidebarVisible ? width : 0)
+                    .frame(maxHeight: .infinity)
+                    .clipped()
+                    .allowsHitTesting(sidebarVisible)
+                    .accessibilityHidden(!sidebarVisible)
+
+                Rectangle()
+                    .fill(Color(nsColor: .separatorColor))
+                    .frame(width: 1)
+                    .frame(width: sidebarVisible ? 7 : 0)
+                    .contentShape(Rectangle())
+                    .opacity(sidebarVisible ? 1 : 0)
+                    .allowsHitTesting(sidebarVisible)
+                    .accessibilityHidden(!sidebarVisible)
+                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("workspace-sidebar-resize"))
+                        .updating($sidebarDrag) { value, state, _ in state = value.translation.width }
+                        .onEnded { value in
+                            preferredSidebarWidth = Double(boundedSidebarWidth(resting + value.translation.width, available: geometry.size.width))
+                        })
+                    .onTapGesture(count: 2) { preferredSidebarWidth = 260 }
+                    .help("Drag to resize the explorer. Double-click to reset.")
+                    .accessibilityLabel("Explorer width")
+                    .accessibilityValue("\(Int(width)) points")
+                    .accessibilityAdjustableAction { direction in
+                        let delta: CGFloat
+                        switch direction {
+                        case .increment: delta = 24
+                        case .decrement: delta = -24
+                        @unknown default: return
+                        }
+                        preferredSidebarWidth = Double(boundedSidebarWidth(resting + delta, available: geometry.size.width))
+                    }
+
+                WorkspaceDetail()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .coordinateSpace(name: "workspace-sidebar-resize")
+            .animation(.easeInOut(duration: 0.22), value: sidebarVisible)
         }
         .navigationTitle(app.windowTitle)
-        .toolbar { MainToolbar() }
+        .toolbar { MainToolbar(sidebarVisible: $sidebarVisible) }
         .sheet(item: $app.sheet) { SheetRouter(sheet: $0) }
         .alert(app.alert?.title ?? "", isPresented: Binding(get: { app.alert != nil }, set: { if !$0 { app.alert = nil } }), presenting: app.alert) { a in
             if a.actions.isEmpty { Button("OK") {} }

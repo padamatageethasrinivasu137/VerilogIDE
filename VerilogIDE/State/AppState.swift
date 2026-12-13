@@ -34,7 +34,7 @@ final class AppState: ObservableObject {
     @Published var tabs: [EditorTab] = []
     @Published var activeTabID: UUID?
     @Published var recentProjects: [URL] = []
-    @Published var columnVisibility: NavigationSplitViewVisibility = .automatic
+    @Published private(set) var editorFocusRequest: UUID?
     // UI
     @Published var showBottomPanel = false
     @Published var bottomTab: BottomTab = .terminal
@@ -298,22 +298,25 @@ final class AppState: ObservableObject {
     }
 
     // MARK: Tabs
-    func openFile(_ url: URL, line: Int? = nil) {
+    func openFile(_ url: URL, line: Int? = nil, focusEditor: Bool = true) {
         let u = url.standardizedFileURL
-        if let t = tabs.first(where: { $0.url.standardizedFileURL == u }) { activate(t) }
+        if let t = tabs.first(where: { $0.url.standardizedFileURL == u }) { activate(t, focusEditor: focusEditor) }
         else {
             do {
                 let document = try DocumentSafety.read(u)
                 let t = EditorTab(url: u, text: document.text, encoding: document.encoding, data: document.data)
-                tabs.append(t); activate(t)
+                tabs.append(t); activate(t, focusEditor: focusEditor)
             } catch { showError("Cannot open file", error.localizedDescription); return }
         }
         if let line { jump = JumpRequest(url: u, line: line) }
         synchronizeDirectoryWatchers()
     }
 
-    func activate(_ t: EditorTab) {
+    func activate(_ t: EditorTab, focusEditor: Bool = true) {
         let before = activeProjectRoot
+        // A single click previews the file but keeps the explorer's responder.
+        // Explicit editor tab activation and diagnostic navigation request focus.
+        editorFocusRequest = focusEditor ? UUID() : nil
         activeTabID = t.id
         if activeProjectRoot != before { refreshProject() }
     }
@@ -630,7 +633,7 @@ final class AppState: ObservableObject {
 
     func selectionChanged(_ url: URL) {
         var isDir: ObjCBool = false
-        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue { openFile(url) }
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue { openFile(url, focusEditor: false) }
     }
 
     func navigate(to d: Diagnostic) {

@@ -116,3 +116,6 @@ Next: verify BASE-04/05/06 and SCOPE-01/02 on macOS; P00 remains open. Do not ch
 - [ ] FS-13 Native file URL clipboard, explicit in-app cut/paste, multi-selection, batch duplicate/delete and deferred focused keyboard actions implemented. Verify Finder copy both ways, shortcuts, dirty delete cancellation, stale cut identity, multi-root selection and partial failures on Mac.
 
 - [ ] FS-14 Lazy expanded-directory snapshots, deep navigation, persisted hidden-file toggle and non-traversing symbolic-link rows implemented; test deep/hidden/collapse and watcher behavior on Mac. Generated build directories remain excluded. Large single-directory enumeration remains synchronous.
+
+- [ ] UI-08 Window-level stationary toolbar, independent clipped/resizable explorer, remembered sidebar visibility/width and collapse animation; verify traffic lights/buttons stable and editor/terminal state retained.
+- [ ] FS-15 Actual explorer first-responder shortcut routing (Return, Cmd+C/X/V/D/A, Cmd-Delete, Cmd-Option-Delete), no automatic editor focus theft on sidebar selection, modal/hidden/other responder pass-through; core decoding regression added, native acceptance pending.

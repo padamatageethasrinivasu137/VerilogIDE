@@ -415,4 +415,29 @@ final class CoreTests: XCTestCase {
         XCTAssertFalse(symbolicLink.isDirectory)
         XCTAssertNil(symbolicLink.children)
     }
+    func testSidebarShortcutDecoding() {
+        func key(_ code: UInt16, _ text: String? = nil, cmd: Bool = true,
+                 opt: Bool = false, shift: Bool = false, ctrl: Bool = false) -> SidebarKeyCommand? {
+            SidebarKeyCommand.resolve(keyCode: code, characters: text, command: cmd, option: opt, shift: shift, control: ctrl)
+        }
+        XCTAssertEqual(key(51), .trash)
+        XCTAssertEqual(key(117), .trash)
+        XCTAssertEqual(key(51, opt: true), .permanentDelete)
+        XCTAssertEqual(key(117, opt: true), .permanentDelete)
+        XCTAssertEqual(key(36, cmd: false), .rename)
+        XCTAssertEqual(key(76, cmd: false), .rename)
+        XCTAssertEqual(key(8, "C"), .copy)
+        XCTAssertEqual(key(7, "x"), .cut)
+        XCTAssertEqual(key(9, "v"), .paste)
+        XCTAssertEqual(key(2, "d"), .duplicate)
+        XCTAssertEqual(key(0, "a"), .selectAll)
+        XCTAssertNil(key(51, cmd: false))
+        XCTAssertNil(key(51, cmd: false, opt: true))
+        XCTAssertNil(key(51, shift: true))
+        XCTAssertNil(key(51, ctrl: true))
+        XCTAssertNil(key(9, "v", opt: true))
+        XCTAssertNil(key(8, "c", shift: true))
+        XCTAssertNil(key(8, "c", cmd: false))
+        XCTAssertNil(key(36))
+    }
 }

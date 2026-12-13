@@ -5,7 +5,14 @@ import VerilogIDECore
 
 struct MainToolbar: ToolbarContent {
     @EnvironmentObject var app: AppState
+    @Binding var sidebarVisible: Bool
     var body: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button { sidebarVisible.toggle() } label: {
+                Label(sidebarVisible ? "Hide Explorer" : "Show Explorer", systemImage: "sidebar.left")
+            }
+            .help(sidebarVisible ? "Hide Explorer" : "Show Explorer")
+        }
         ToolbarItemGroup(placement: .navigation) {
             Button { app.promptNewFile(.verilog) } label: { Label("New File", systemImage: "doc.badge.plus") }.help("New File (⌘N)")
             Button { app.promptNewFolder() } label: { Label("New Folder", systemImage: "folder.badge.plus") }.help("Create a folder in the selected directory")
@@ -60,9 +67,134 @@ private struct EditorStatus: View {
 }
 
 // MARK: Sidebar
+/// A dedicated native hosting subtree gives keyboard routing an exact
+/// first-responder boundary, independent of SwiftUI focus proxies and menus.
+struct SidebarHost: NSViewRepresentable {
+    let app: AppState
+    let contentWidth: CGFloat
+    let isVisible: Bool
+
+    func makeNSView(context: Context) -> SidebarNativeHost {
+        SidebarNativeHost(app: app)
+    }
+
+    func updateNSView(_ host: SidebarNativeHost, context: Context) {
+        host.configure(width: contentWidth, visible: isVisible)
+    }
+}
+
+final class SidebarNativeHost: NSView {
+    private weak var app: AppState?
+    private let content: NSHostingView<AnyView>
+    private var contentWidthConstraint: NSLayoutConstraint!
+    private var keyMonitor: Any?
+    private var explorerVisible = true
+
+    init(app: AppState) {
+        self.app = app
+        content = NSHostingView(rootView: AnyView(SidebarView().environmentObject(app)))
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        content.sizingOptions = []
+        content.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(content)
+        contentWidthConstraint = content.widthAnchor.constraint(equalToConstant: 260)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: leadingAnchor),
+            content.topAnchor.constraint(equalTo: topAnchor),
+            content.bottomAnchor.constraint(equalTo: bottomAnchor),
+            contentWidthConstraint
+        ])
+    }
+    required init?(coder: NSCoder) { nil }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric)
+    }
+
+    func configure(width: CGFloat, visible: Bool) {
+        contentWidthConstraint.constant = max(0, width)
+        explorerVisible = visible
+        if !visible {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.explorerVisible, let window = self.window,
+                      self.ownsResponder(window.firstResponder) else { return }
+                window.makeFirstResponder(nil)
+            }
+        }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        removeKeyMonitor()
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil, keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self else { return event }
+                return self.route(event)
+            }
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+    }
+
+    deinit {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+    }
+
+    private func ownsResponder(_ responder: NSResponder?) -> Bool {
+        guard let view = responder as? NSView,
+              view === content || view.isDescendant(of: content),
+              !(view is NSTextView), !(view is NSTextField),
+              !(view is NSButton) else { return false }
+        return true
+    }
+
+    private func route(_ event: NSEvent) -> NSEvent? {
+        guard explorerVisible, bounds.width > 0, let app, let window,
+              event.window === window, window.isKeyWindow,
+              window.attachedSheet == nil, NSApp.modalWindow == nil,
+              app.sheet == nil, app.alert == nil, !app.showPalette,
+              ownsResponder(window.firstResponder) else { return event }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard let command = SidebarKeyCommand.resolve(
+            keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
+            command: flags.contains(.command), option: flags.contains(.option),
+            shift: flags.contains(.shift), control: flags.contains(.control)
+        ) else { return event }
+        // Consume repeats without creating duplicate dialogs or transfers.
+        if event.isARepeat { return nil }
+        switch command {
+        case .rename:
+            guard app.sidebarSelections.count == 1, let selected = app.selection else { return event }
+            app.requestSidebarFileAction(.rename, for: selected)
+        case .trash, .permanentDelete:
+            guard let selected = app.selection, !app.sidebarSelections.isEmpty else { return event }
+            app.requestSidebarFileAction(.delete(permanently: command == .permanentDelete), for: selected)
+        case .copy, .cut, .duplicate:
+            guard !app.sidebarSelections.isEmpty else { return event }
+            app.requestSidebarClipboardAction(command == .copy ? "c" : command == .cut ? "x" : "d")
+        case .paste:
+            app.requestSidebarClipboardAction("v")
+        case .selectAll:
+            app.requestSidebarSelection(Set(app.rootNodes.flatMap {
+                $0.visibleRows(expandedDirectories: app.expandedDirectories).map(\.node.url)
+            }))
+        }
+        return nil
+    }
+}
+
 struct SidebarView: View {
     @EnvironmentObject var app: AppState
-    @FocusState private var sidebarFocused: Bool
 
     var body: some View {
         Group {
@@ -105,8 +237,6 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        .focusable()
-        .focused($sidebarFocused)
         .onChange(of: app.sidebarSelections) { _, selected in
             guard selected.count == 1, let newSelection = selected.first else { return }
             var isDirectory: ObjCBool = false
@@ -117,33 +247,6 @@ struct SidebarView: View {
                 guard app.sidebarSelections == selected else { return }
                 app.selectionChanged(newSelection)
             }
-        }
-        // Handle both delete shortcuts in one key event so Command-Option-Delete
-        // cannot be swallowed by the less-specific Command-Delete handler.
-        .onKeyPress(.delete, phases: .down) { keyPress in
-            guard sidebarFocused, let selected = app.selection,
-                  FileManager.default.fileExists(atPath: selected.path),
-                  keyPress.modifiers.contains(.command) else { return .ignored }
-
-            let permanently = keyPress.modifiers.contains(.option)
-            app.requestSidebarFileAction(.delete(permanently: permanently), for: selected)
-            return .handled
-        }
-        .onKeyPress(.return, phases: .down) { _ in
-            guard sidebarFocused, app.sidebarSelections.count == 1, let selected = app.selection,
-                  FileManager.default.fileExists(atPath: selected.path) else { return .ignored }
-            app.requestSidebarFileAction(.rename, for: selected)
-            return .handled
-        }
-        .onKeyPress(phases: .down) { press in
-            guard sidebarFocused, press.modifiers.contains(.command),
-                  !press.modifiers.contains(.control), !press.modifiers.contains(.shift),
-                  !press.modifiers.contains(.option) else { return .ignored }
-            let key = press.characters.lowercased()
-            guard ["c", "x", "v", "d"].contains(key),
-                  key == "v" || !app.sidebarSelections.isEmpty else { return .ignored }
-            app.requestSidebarClipboardAction(key)
-            return .handled
         }
     }
 
@@ -157,7 +260,7 @@ struct SidebarView: View {
 
     private func projectRows(_ root: FileNode) -> some View {
         ForEach(root.visibleRows(expandedDirectories: app.expandedDirectories)) { entry in
-            FileTreeRow(node: entry.node, depth: entry.depth, sidebarFocused: $sidebarFocused)
+            FileTreeRow(node: entry.node, depth: entry.depth)
                 .tag(entry.node.url)
         }
     }
@@ -206,7 +309,6 @@ struct FileTreeRow: View {
     @EnvironmentObject var app: AppState
     let node: FileNode
     let depth: Int
-    @FocusState.Binding var sidebarFocused: Bool
 
     var body: some View {
         HStack(spacing: 5) {
@@ -226,7 +328,7 @@ struct FileTreeRow: View {
                 Color.clear.frame(width: 14, height: 1)
                     .accessibilityHidden(true)
             }
-            FileRow(node: node, sidebarFocused: $sidebarFocused)
+            FileRow(node: node)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.leading, CGFloat(depth) * 16)
@@ -237,7 +339,6 @@ struct FileTreeRow: View {
 struct FileRow: View {
     @EnvironmentObject var app: AppState
     let node: FileNode
-    @FocusState.Binding var sidebarFocused: Bool
 
     var body: some View {
         let directory = node.isDirectory
@@ -303,7 +404,6 @@ struct FileRow: View {
 
         if node.isDirectory {
             row
-                .simultaneousGesture(TapGesture().onEnded { sidebarFocused = true })
                 .dropDestination(for: URL.self) { urls, _ in
                     let internalItems = urls.filter { url in app.roots.contains { DocumentSafety.contains($0, url) } }
                     let externalItems = urls.filter { !internalItems.contains($0) }
@@ -313,7 +413,6 @@ struct FileRow: View {
                 }
         } else {
             row.contentShape(Rectangle())
-                .simultaneousGesture(TapGesture().onEnded { sidebarFocused = true })
         }
     }
 }
@@ -424,6 +523,7 @@ struct EditorPane: View {
                 replaceAllRevision: $replaceAllRevision,
                 jumpRequest: app.jump?.url.standardizedFileURL == tab.url.standardizedFileURL ? app.jump : nil,
                 isActive: isActive,
+                focusRequest: app.editorFocusRequest,
                 isHDL: ["v", "sv", "vh", "svh"].contains(tab.url.pathExtension.lowercased()),
                 wrapsLines: wrapsLines,
                 onCursor: { line, column in

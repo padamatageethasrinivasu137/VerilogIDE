@@ -59,9 +59,11 @@ struct AppAlert: Identifiable { let id = UUID(); var title: String; var message:
 struct PaletteCommand: Identifiable { let id = UUID(); let title: String; let shortcut: String; let action: () -> Void }
 
 final class EditorTab: ObservableObject, Identifiable {
-    let id = UUID()
+    let id: UUID
     @Published var url: URL
-    @Published var text: String { didSet { updateDirty() } }
+    @Published var text: String { didSet { updateDirty(); onTextChanged?() } }
+    // Invoked after the synchronous editor binding has updated the buffer.
+    var onTextChanged: (() -> Void)?
     @Published var isDirty = false
     @Published var missingOnDisk = false
     @Published var cursorLine = 1
@@ -71,7 +73,8 @@ final class EditorTab: ObservableObject, Identifiable {
     @Published var externalConflict = false
     var encoding: String.Encoding
     var diskDate: Date?
-    init(url: URL, text: String, encoding: String.Encoding, data: Data? = nil) {
+    init(url: URL, text: String, encoding: String.Encoding, data: Data? = nil, id: UUID = UUID()) {
+        self.id = id
         self.url = url; self.savedText = text; self.text = text; self.encoding = encoding
         self.savedData = data ?? text.data(using: encoding) ?? Data()
         diskDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date

@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let appState else { return .terminateNow }
         guard appState.confirmClosing(appState.tabs, title: "Quit VerilogIDE?") else { return .terminateCancel }
+        guard appState.finishDocumentRecoveryForQuit() else { return .terminateCancel }
         appState.terminals.closeAll()
         return .terminateNow
     }
@@ -46,6 +47,8 @@ struct VerilogIDEApp: App {
                 }
             }
             CommandMenu("File Operations") {
+                Button("Recover Unsaved Documents…") { app.recoverUnsavedDocuments() }
+                Divider()
                 Button("Import Copies…") { app.importFiles() }
                 Button(app.showHiddenWorkspaceFiles ? "Hide Hidden Files" : "Show Hidden Files") {
                     app.setShowHiddenWorkspaceFiles(!app.showHiddenWorkspaceFiles)
@@ -89,6 +92,7 @@ struct VerilogIDEApp: App {
                 Button("Save All") { app.saveAll() }.keyboardShortcut("s", modifiers: [.command, .shift])
                 Button("Save As…") { app.saveActiveAs() }
                 Button("Reload from Disk…") { app.reloadActiveFromDisk() }
+                Button("Recover Unsaved Documents…") { app.recoverUnsavedDocuments() }
                 Button("Close Tab / Terminal Pane") {
                     if app.terminals.hasFocusedSession { app.terminals.closeFocusedSession() }
                     else { app.closeActive() }

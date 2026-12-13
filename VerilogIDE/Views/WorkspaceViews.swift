@@ -41,6 +41,12 @@ struct StatusBar: View {
     var body: some View {
         HStack(spacing: 8) {
             if app.isBusy { ProgressView().controlSize(.small) }
+            if let warning = app.recoveryWarning {
+                Image(systemName: "exclamationmark.shield.fill")
+                    .foregroundStyle(.orange)
+                    .help("Document recovery: " + warning)
+                    .accessibilityLabel("Document recovery warning: " + warning)
+            }
             Text(app.statusText).lineLimit(1).truncationMode(.tail).help(app.statusText)
             Spacer(minLength: 8)
             if let tab = app.activeTab { EditorStatus(tab: tab).fixedSize(horizontal: true, vertical: false) }

@@ -74,6 +74,11 @@ final class AppState: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private var directorySources: [URL: any DispatchSourceProtocol] = [:]
     private var pendingTreeRefresh: DispatchWorkItem?
+    private let recoveryStore = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first.map {
+        DocumentRecoveryStore(directory: $0.appendingPathComponent("VerilogIDE/DocumentRecovery", isDirectory: true))
+    }
+    private var pendingRecovery: [UUID: DispatchWorkItem] = [:]
+    @Published private(set) var recoveryWarning: String?
 
     init() {
         UserDefaults.standard.register(defaults: ["autoSaveBeforeRun": true, "autoLaunchGTKWave": true, "simTimeout": 60.0,
@@ -83,6 +88,13 @@ final class AppState: ObservableObject {
         let saved = (UserDefaults.standard.stringArray(forKey: "workspaces") ?? []).map { URL(fileURLWithPath: $0) }
         for u in saved where FileManager.default.fileExists(atPath: u.path) { roots.append(u) }   // restore previous workspace
         refreshTrees(); refreshProject()
+        do {
+            let count = try recoveryStore?.identifiers().count ?? 0
+            if count > 0 { statusText = "Unsaved recovery available — File Operations → Recover Unsaved Documents…" }
+        } catch { recoveryWarning = error.localizedDescription }
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.flushDocumentRecovery() }
+        })
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkDiskChanges(); self?.refreshTrees() }
         })
@@ -297,6 +309,125 @@ final class AppState: ObservableObject {
         if p.runModal() == .OK { p.urls.forEach { openFile($0) } }
     }
 
+    // MARK: Document recovery
+    private func observeRecovery(_ tab: EditorTab) {
+        tab.onTextChanged = { [weak self, weak tab] in
+            guard let self, let tab else { return }
+            self.scheduleDocumentRecovery(tab)
+        }
+    }
+
+    private func scheduleDocumentRecovery(_ tab: EditorTab) {
+        pendingRecovery[tab.id]?.cancel()
+        let work = DispatchWorkItem { [weak self, weak tab] in
+            guard let self, let tab, self.tabs.contains(where: { $0 === tab }) else { return }
+            self.pendingRecovery[tab.id] = nil
+            self.persistDocumentRecovery(tab)
+        }
+        pendingRecovery[tab.id] = work
+        // Coalesce typing; capture the current buffer, never a stale copy.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    private func persistDocumentRecovery(_ tab: EditorTab) {
+        guard let recoveryStore else {
+            if tab.isDirty { recoveryWarning = "Application Support is unavailable; save your edits." }
+            return
+        }
+        do {
+            if tab.isDirty {
+                try recoveryStore.write(DocumentRecovery(id: tab.id, url: tab.url, text: tab.text,
+                    baseline: tab.savedData, encoding: tab.encoding))
+            } else {
+                try recoveryStore.remove(tab.id)
+            }
+        } catch {
+            recoveryWarning = "\(tab.title): \(error.localizedDescription)"
+        }
+    }
+
+    func flushDocumentRecovery() {
+        for work in pendingRecovery.values { work.cancel() }
+        pendingRecovery.removeAll()
+        for tab in tabs { persistDocumentRecovery(tab) }
+    }
+
+    @discardableResult
+    private func removeDocumentRecovery(_ tab: EditorTab) -> Bool {
+        pendingRecovery.removeValue(forKey: tab.id)?.cancel()
+        do {
+            try recoveryStore?.remove(tab.id)
+            return true
+        } catch {
+            recoveryWarning = "\(tab.title): \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    /// Called only after a successful Save/Discard/Cancel decision.
+    func finishDocumentRecoveryForQuit() -> Bool {
+        var ok = true
+        for tab in tabs { if !removeDocumentRecovery(tab) { ok = false } }
+        if !ok {
+            let prompt = NSAlert()
+            prompt.messageText = "Some recovery files could not be removed"
+            prompt.informativeText = "The recovery files have been retained. You may quit anyway, or cancel and inspect the recovery warning."
+            prompt.addButton(withTitle: "Cancel")
+            prompt.addButton(withTitle: "Quit Anyway")
+            return prompt.runModal() == .alertSecondButtonReturn
+        }
+        return true
+    }
+
+    func recoverUnsavedDocuments() {
+        guard let recoveryStore else { showError("Recovery unavailable", "Application Support is unavailable."); return }
+        do {
+            let existingIDs = Set(tabs.map(\.id))
+            let ids = try recoveryStore.identifiers().filter { !existingIDs.contains($0) }
+            var records: [DocumentRecovery] = []
+            var failures: [String] = []
+            for id in ids {
+                do { records.append(try recoveryStore.read(id)) }
+                catch { failures.append("\(id): \(error.localizedDescription)") }
+            }
+            guard !records.isEmpty else {
+                showError(failures.isEmpty ? "No unsaved recovery" : "Recovery files could not be read",
+                          failures.isEmpty ? "There are no additional saved recovery snapshots." : failures.joined(separator: "\n"))
+                return
+            }
+            records.sort { $0.updatedAt > $1.updatedAt }
+            let prompt = NSAlert()
+            prompt.messageText = "Restore \(records.count) unsaved document(s)?"
+            prompt.informativeText = "Recovered text opens as unsaved edits. Original files are never overwritten by restoration. Already-open paths will be skipped.\n\n" +
+                records.prefix(10).map(\.path).joined(separator: "\n") +
+                (records.count > 10 ? "\n…and \(records.count - 10) more" : "")
+            prompt.addButton(withTitle: "Restore")
+            prompt.addButton(withTitle: "Cancel")
+            guard prompt.runModal() == .alertFirstButtonReturn else { return }
+
+            var restored: [EditorTab] = []
+            // Never merge independent recovery buffers or replace open edits.
+            for record in records {
+                guard !tabs.contains(where: { $0.url.resolvingSymlinksInPath().standardizedFileURL.path == record.url.resolvingSymlinksInPath().standardizedFileURL.path }),
+                      let baselineText = record.baselineText else {
+                    failures.append("Skipped \(record.path): already open or invalid baseline.")
+                    continue
+                }
+                let tab = EditorTab(url: record.url, text: baselineText, encoding: record.originalEncoding,
+                                    data: record.baseline, id: record.id)
+                tab.text = record.text
+                tab.missingOnDisk = !FileManager.default.fileExists(atPath: record.url.path)
+                tab.externalConflict = (try? DocumentSafety.read(record.url).data) != record.baseline
+                observeRecovery(tab)
+                tabs.append(tab)
+                restored.append(tab)
+            }
+            if let last = restored.last { activate(last); synchronizeDirectoryWatchers() }
+            statusText = "Recovered \(restored.count) unsaved document(s)"
+            if !failures.isEmpty { showError("Some recovery files were not restored", failures.joined(separator: "\n")) }
+        } catch { showError("Recovery failed", error.localizedDescription) }
+    }
+
     // MARK: Tabs
     func openFile(_ url: URL, line: Int? = nil, focusEditor: Bool = true) {
         let u = url.standardizedFileURL
@@ -305,6 +436,7 @@ final class AppState: ObservableObject {
             do {
                 let document = try DocumentSafety.read(u)
                 let t = EditorTab(url: u, text: document.text, encoding: document.encoding, data: document.data)
+                observeRecovery(t)
                 tabs.append(t); activate(t, focusEditor: focusEditor)
             } catch { showError("Cannot open file", error.localizedDescription); return }
         }
@@ -343,6 +475,7 @@ final class AppState: ObservableObject {
         t.savedText = t.text; t.savedData = data; t.updateDirty()
         t.missingOnDisk = false; t.externalConflict = false
         t.diskDate = (try? FileManager.default.attributesOfItem(atPath: t.url.path))?[.modificationDate] as? Date
+        removeDocumentRecovery(t)
     }
 
     func saveActive() { if let t = activeTab { _ = save(t) } }
@@ -410,6 +543,8 @@ final class AppState: ObservableObject {
     func close(_ t: EditorTab, force: Bool = false) {
         guard force || confirmClosing([t], title: "Close \(t.title)?") else { return }
         guard let i = tabs.firstIndex(where: { $0.id == t.id }) else { return }
+        removeDocumentRecovery(t)
+        t.onTextChanged = nil
         tabs.remove(at: i)
         if activeTabID == t.id { activeTabID = tabs.isEmpty ? nil : tabs[min(i, tabs.count - 1)].id }
         refreshProject()
@@ -837,6 +972,7 @@ final class AppState: ObservableObject {
             tab.url = next
             tab.diskDate = (try? FileManager.default.attributesOfItem(atPath: tab.url.path))?[.modificationDate] as? Date
             tab.missingOnDisk = false
+            if tab.isDirty { persistDocumentRecovery(tab) }
         }
         setSidebarSelections(Set(sidebarSelections.map { remapPath($0, from: source, to: destination) }))
         expandedDirectories = Set(expandedDirectories.map { remapPath($0, from: source, to: destination) })

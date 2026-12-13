@@ -440,4 +440,57 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(key(8, "c", cmd: false))
         XCTAssertNil(key(36))
     }
+    func testRecoverySnapshotPreservesOriginalAndConflictBaseline() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let source = root.appendingPathComponent("mux.v")
+        let baseline = Data("module mux;\r\nendmodule\r\n".utf8)
+        try baseline.write(to: source)
+        let store = DocumentRecoveryStore(directory: root.appendingPathComponent("recovery"))
+        let id = UUID()
+        XCTAssertTrue(try store.identifiers().isEmpty)
+        let snapshot = DocumentRecovery(id: id, url: source, text: "module mux;\r\n// edit 😀\r\nendmodule\r\n",
+                                        baseline: baseline, encoding: .utf8)
+        try store.write(snapshot)
+        XCTAssertEqual(try store.identifiers(), [id])
+        XCTAssertEqual(try store.read(id), snapshot)
+        XCTAssertEqual(try Data(contentsOf: source), baseline)
+        try Data("external".utf8).write(to: source)
+        XCTAssertThrowsError(try DocumentSafety.save(Data(snapshot.text.utf8), to: source, expected: try store.read(id).baseline))
+        try fm.removeItem(at: source)
+        XCTAssertEqual(try store.read(id).text, snapshot.text)
+        let renamed = root.appendingPathComponent("MUX.v")
+        let updated = DocumentRecovery(id: id, url: renamed, text: "new buffer", baseline: baseline, encoding: .utf8)
+        try store.write(updated)
+        XCTAssertEqual(try store.read(id), updated)
+        try store.remove(id)
+        try store.remove(id)
+        XCTAssertTrue(try store.identifiers().isEmpty)
+        XCTAssertFalse(fm.fileExists(atPath: renamed.path))
+    }
+
+    func testRecoveryRejectsCorruptAndLinkedRecords() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let store = DocumentRecoveryStore(directory: root)
+        let id = UUID()
+        let snapshot = DocumentRecovery(id: id, url: root.appendingPathComponent("src.v"), text: "draft",
+                                        baseline: Data(), encoding: .utf8)
+        try store.write(snapshot)
+        let record = root.appendingPathComponent(id.uuidString + ".plist")
+        try Data("corrupt".utf8).write(to: record)
+        XCTAssertThrowsError(try store.read(id))
+        XCTAssertTrue(fm.fileExists(atPath: record.path))
+        try fm.removeItem(at: record)
+        let outside = root.appendingPathComponent("other.txt")
+        try Data("preserve".utf8).write(to: outside)
+        try fm.createSymbolicLink(at: record, withDestinationURL: outside)
+        XCTAssertThrowsError(try store.read(id))
+        XCTAssertThrowsError(try store.write(snapshot))
+        XCTAssertThrowsError(try store.remove(id))
+        XCTAssertEqual(try String(contentsOf: outside, encoding: .utf8), "preserve")
+    }
 }

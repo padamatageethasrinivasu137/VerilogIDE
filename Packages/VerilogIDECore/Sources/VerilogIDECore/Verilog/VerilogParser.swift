@@ -205,8 +205,13 @@ public struct SourceIndex: Sendable {
         var directory: ObjCBool = false
         let start = fm.fileExists(atPath: file.path, isDirectory: &directory) && directory.boolValue
             ? file : file.deletingLastPathComponent()
+        // Foundation directory enumeration may return a different spelling of
+        // the same path on macOS (/var versus /private/var, for example).
+        // Compare physical paths but retain the caller's project URL spelling.
         func contains(_ root: URL, _ child: URL) -> Bool {
-            child.path == root.path || child.path.hasPrefix(root.path == "/" ? "/" : root.path + "/")
+            let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path
+            let childPath = child.resolvingSymlinksInPath().standardizedFileURL.path
+            return childPath == rootPath || childPath.hasPrefix(rootPath == "/" ? "/" : rootPath + "/")
         }
         let boundary = workspaceRoots.map(\.standardizedFileURL)
             .filter { contains($0, file) }.max { $0.pathComponents.count < $1.pathComponents.count }
@@ -227,7 +232,7 @@ public struct SourceIndex: Sendable {
             // the conventional directories, not merely to some distant ancestor.
             let belongs = children.contains { (sources.contains(normalized($0.lastPathComponent)) || tests.contains(normalized($0.lastPathComponent))) && contains($0, file) }
             if hasSources && hasTests && (boundary != nil || belongs) { return current }
-            if current == boundary { break }
+            if let boundary, contains(current, boundary) { break }
             let parent = current.deletingLastPathComponent()
             if parent.path == current.path { break }
             current = parent

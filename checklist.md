@@ -55,7 +55,7 @@ Baseline: 840a338, 2026-12-13. P00 implementation in progress. IDs are stable; d
 
 ## P04 — simulation and waveforms
 - [ ] SIM-01 Locate Icarus and vvp on Apple Silicon/Intel PATH or override; graceful missing-tool guidance.
-- [ ] SIM-02 Project-scoped settings, selected/explicit TB, no TB, multiple TBs, relevant source and manual ordered file list. P00 hotfix: project-root inference, transitive matching, standalone and manual selection implemented; Mac verification and remaining settings pending.
+- [ ] SIM-02 Project-scoped settings, selected/explicit TB, no TB, multiple TBs, relevant source and manual ordered file list. P00 hotfix: project-root inference, transitive matching, standalone and manual selection implemented; Owner mux2 compile/run passed; remaining cases and settings pending.
 - [ ] SIM-03 Includes, packages, defines, quoted flags, paths with spaces and Verilog/SV compile modes tested.
 - [ ] SIM-04 Immutable project/run identity; save success or explicit saved-disk run policy; no run on failed save (P0).
 - [ ] SIM-05 Stop during indexing/planning/compile/run, timeout, launch failure and rapid rerun; no stale callbacks (P0).
@@ -63,7 +63,7 @@ Baseline: 840a338, 2026-12-13. P00 implementation in progress. IDs are stable; d
 - [ ] SIM-07 Testbench generation and wrapper never modify existing source; output paths safe, isolated and recorded.
 - [ ] SIM-08 Project switch mid-run cannot redirect log/history/results; generated tree refresh reliable.
 - [ ] WAVE-01 Validate VCD, handle missing/invalid/time-zero/large headers, signal metadata and ordering.
-- [ ] WAVE-02 Reliable GTKWave launch/save config and zoom, optional dependency; helpful manual open if absent. P00 hotfix for false launch success; owner GTKWave retest pending.
+- [ ] WAVE-02 Reliable GTKWave launch/save config and zoom, optional dependency; helpful manual open if absent. P00 owner GTKWave retest passed: four ordered signals displayed, full 0–165 ns range. Failure-path CI regression and broader coverage pending.
 - [ ] WAVE-03 Old waveform distinct from current run; no stale success after fail, stop or clean.
 - [ ] P04-GATE Actual Icarus regression scenarios (valid, invalid, missing/multiple TB, wrapper, timeout, stop, spaces, SV).
 

@@ -173,6 +173,13 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(SourceIndex.projectRoot(for: file, workspaceRoots: []).path, project.path)
         XCTAssertEqual(SourceIndex.projectRoot(for: tbFile, workspaceRoots: [root]).path, project.path)
         XCTAssertEqual(SourceIndex.projectRoot(for: file, workspaceRoots: [root, src]).path, src.path)
+        let alias = root.appendingPathComponent("project-alias")
+        try fm.createSymbolicLink(at: alias, withDestinationURL: project)
+        let aliasFile = alias.appendingPathComponent("RTL/nested/leaf.v")
+        XCTAssertEqual(
+            SourceIndex.projectRoot(for: aliasFile, workspaceRoots: [project]).resolvingSymlinksInPath().path,
+            project.resolvingSymlinksInPath().path
+        )
         let index = SourceIndex.build(root: project)
         let candidates = TestbenchDetector.candidates(in: index)
         XCTAssertEqual(Set(candidates.map { $0.module.name }), Set(["simulation", "standalone"]))
@@ -193,7 +200,7 @@ final class CoreTests: XCTestCase {
         let launcher = root.appendingPathComponent("fake-gtkwave")
         let script = """
         #!/bin/sh
-        if [ "$1" != "-f" ] || [ "$2" != "$PWD/test.vcd" ] || [ "$3" != "-a" ] || [ "$4" != "$PWD/test.gtkw" ] || [ "$5" != "-r" ] || [ ! -f "$6" ]; then
+        if [ "$1" != "-f" ] || [ ! "$2" -ef "$PWD/test.vcd" ] || [ "$3" != "-a" ] || [ ! "$4" -ef "$PWD/test.gtkw" ] || [ "$5" != "-r" ] || [ ! -f "$6" ]; then
             echo 'unexpected launch arguments' >&2
             exit 9
         fi
@@ -208,8 +215,8 @@ final class CoreTests: XCTestCase {
             _ = try await WaveformManager(locator: locator).launch(vcd: vcd, saveFile: save)
             XCTFail("A failed launcher must not report success")
         } catch {
-            XCTAssertTrue(error.localizedDescription.contains("status 7"))
-            XCTAssertTrue(error.localizedDescription.contains("mock GTK initialization failed"))
+            XCTAssertTrue(error.localizedDescription.contains("status 7"), error.localizedDescription)
+            XCTAssertTrue(error.localizedDescription.contains("mock GTK initialization failed"), error.localizedDescription)
         }
         try "#!/bin/sh\nexit 0\n".write(to: launcher, atomically: true, encoding: .utf8)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: launcher.path)

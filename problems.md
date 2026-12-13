@@ -55,6 +55,11 @@ P00 verification addendum: all six Swift changes at 85acf50 passed syntax parsin
 |---|---|---|---|---|
 | SIM-106 | P0 | VERIFY | Owner reports testbench not detected and simulation cannot run. Source-level defects: direct-open source root misses sibling tests; exact conventional folder names only; immediate DUT matching rejects indirect instances and standalone testbenches; missing-waveform continuation lost exact selection. Hotfix added bounded project discovery, transitive matching, explicit chooser, standalone support and continuation context. Focused Linux Swift harness passed; exact owner project and native runtime remain unverified. | SIM-02, P00 Mac acceptance |
 
-| WAVE-102 | P0 | VERIFY | Owner reports VCD generated but no GTKWave window; launch discarded diagnostics, used undocumented -rcfile spelling and reported success on failed process. Corrected documented flags, startup diagnostics and overlapping launch handling. Mac GUI and installed GTKWave version still require verification. | WAVE-02, P00 gate |
+| WAVE-102 | P0 | VERIFY | Owner reports VCD generated but no GTKWave window; launch discarded diagnostics, used undocumented -rcfile spelling and reported success on failed process. Corrected documented flags, startup diagnostics and overlapping launch handling. Owner Mac screenshot confirms actual GTKWave launch, four ordered signals and full 0–165 ns range; automated failure-path regression remains pending. | WAVE-02, P00 gate |
 
 SIM-106 owner evidence: mux2 testbench detection, compile, execution and VCD generation passed on Mac; broader cases remain pending.
+
+## P00 verification follow-up
+
+- WAVE-102: reported visible-window failure resolved in the owner's mux2 workflow after a189bdc. Do not close broader WAVE-02 gate until regression and remaining cases pass.
+- BASE-105 (P0, VERIFY): macOS CI run 49076055356 at a189bdc executed 14 tests; 12 passed, two test cases failed (three assertions). Project root discovery and fake GTKWave launcher assertions appear affected by macOS path aliases. Corrected physical-path containment, bounded workspace stop and mock launcher comparisons by file identity rather than path spelling; added a symlink fixture and assertion diagnostics. New CI result pending; no complete P00 acceptance.

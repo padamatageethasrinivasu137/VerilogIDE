@@ -540,7 +540,7 @@ struct EditorPane: View {
                     if tab.cursorLine != line { tab.cursorLine = line }
                     if tab.cursorColumn != column { tab.cursorColumn = column }
                 },
-                projectModules: { app.editorModuleDefinitions(for: tab.url).map(\.name) },
+                projectSymbols: { app.editorModuleDefinitions(for: tab.url) },
                 onDefinition: { app.goToEditorModule($0, from: tab) },
                 font: NSFont.monospacedSystemFont(
                     ofSize: fontSize,

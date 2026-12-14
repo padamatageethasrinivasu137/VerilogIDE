@@ -605,4 +605,16 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(HDLEditing.identifier(at: NSRange(location: 3, length: 0), in: "mux2 dut"), "mux2")
         XCTAssertNil(HDLEditing.identifier(at: NSRange(location: 4, length: 0), in: "// mux2"))
     }
+    func testHDLNamedPortCompletion() throws {
+        let file = URL(fileURLWithPath: "/project/mux2.sv")
+        let defs = HDLEditorSymbols.definitions(in: "module mux2 #(parameter N=8) (input logic [N-1:0] a,b, input sel=0, output logic [N-1:0] y); endmodule", file: file)
+        XCTAssertEqual(defs.first?.ports, ["a","b","sel","y"])
+        let simple = "mux2 dut (.a(a), .se"
+        XCTAssertEqual(HDLEditorSymbols.instancePorts(in: simple, prefixStart: simple.utf16.count - 2, definitions: defs), ["a","b","sel","y"])
+        let parameterized = "mux2 #(.N(16)) dut (.se"
+        XCTAssertEqual(HDLEditorSymbols.instancePorts(in: parameterized, prefixStart: parameterized.utf16.count - 2, definitions: defs), ["a","b","sel","y"])
+        XCTAssertNil(HDLEditorSymbols.instancePorts(in: simple, prefixStart: simple.utf16.count - 2, definitions: defs + defs))
+        let legacy = HDLEditorSymbols.definitions(in: "module m(a,b,y); input a,b; output y; endmodule", file: file)
+        XCTAssertEqual(legacy.first?.ports, ["a","b","y"])
+    }
 }

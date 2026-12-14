@@ -299,17 +299,88 @@ public struct HDLModuleDefinition: Equatable, Sendable {
     public let name: String
     public let file: URL
     public let line: Int
+    public let ports: [String]
 }
 public enum HDLEditorSymbols {
+    /// Find a balanced parenthesis group and return its closing token.
+    private static func closingParen(_ tokens: [String], from start: Int) -> Int? {
+        guard tokens.indices.contains(start), tokens[start] == "(" else { return nil }
+        var depth = 0
+        for i in start..<tokens.count {
+            if tokens[i] == "(" { depth += 1 }
+            if tokens[i] == ")" { depth -= 1; if depth == 0 { return i } }
+        }
+        return nil
+    }
+
+    /// ANSI and simple non-ANSI port lists, including parameterized headers.
+    /// Nested dimensions/default expressions are not treated as port names.
+    private static func portNames(_ tokens: [String], after name: Int) -> [String] {
+        var open = name + 1
+        if open < tokens.count, tokens[open] == "#" {
+            guard let close = closingParen(tokens, from: open + 1) else { return [] }
+            open = close + 1
+        }
+        guard let end = closingParen(tokens, from: open) else { return [] }
+        var result: [String] = []
+        var seen = Set<String>()
+        var depth = 0, candidate: String? = nil, inDefault = false
+        let qualifiers: Set<String> = ["input","output","inout","ref","wire","reg","logic","bit","var","signed","unsigned","tri","integer","int","byte","shortint","longint","real","time","string","const"]
+        for token in tokens[(open + 1)...end] {
+            if depth == 0 && (token == "," || token == ")") {
+                if let candidate, seen.insert(candidate).inserted { result.append(candidate) }
+                candidate = nil; inDefault = false
+                continue
+            }
+            if ["(","[","{"].contains(token) { depth += 1; continue }
+            if [")","]","}"].contains(token) { depth = max(0, depth - 1); continue }
+            if depth == 0 && token == "=" { inDefault = true; continue }
+            if depth == 0 && !inDefault && HDLEditing.identifier(token) && !qualifiers.contains(token) { candidate = token }
+        }
+        return result
+    }
+
+    /// Recognize a named port prefix in a simple or parameterized module
+    /// instance: mux2 dut (.a(...), .se or mux2 #(...) dut (.se.
+    public static func instancePorts(in source: String, prefixStart: Int, definitions: [HDLModuleDefinition]) -> [String]? {
+        let tokens = HDLEditing.tokens(source).filter { NSMaxRange($0.range) <= prefixStart }.map(\.text)
+        guard tokens.last == ".", tokens.count >= 4 else { return nil }
+        var depth = 0
+        var open: Int? = nil
+        for i in stride(from: tokens.count - 2, through: 0, by: -1) {
+            if tokens[i] == ")" { depth += 1 }
+            if tokens[i] == "(" {
+                if depth == 0 { open = i; break }
+                depth -= 1
+            }
+        }
+        guard let open, open >= 2, HDLEditing.identifier(tokens[open - 1]) else { return nil }
+        var type = open - 2
+        if tokens[type] == ")" {
+            var level = 0
+            var parameterOpen: Int? = nil
+            for i in stride(from: type, through: 0, by: -1) {
+                if tokens[i] == ")" { level += 1 }
+                if tokens[i] == "(" { level -= 1; if level == 0 { parameterOpen = i; break } }
+            }
+            guard let parameterOpen, parameterOpen >= 2, tokens[parameterOpen - 1] == "#" else { return nil }
+            type = parameterOpen - 2
+        }
+        let matches = definitions.filter { $0.name == tokens[type] }
+        guard matches.count == 1 else { return nil }
+        return matches[0].ports
+    }
     public static func definitions(in source: String, file: URL) -> [HDLModuleDefinition] {
         let tokens = HDLEditing.tokens(source)
         let map = EditorLineMap(source)
+        let words = tokens.map(\.text)
         var result: [HDLModuleDefinition] = []
         for i in tokens.indices where ["module","macromodule"].contains(tokens[i].text) {
             var next = i + 1
             if next < tokens.count && ["automatic","static"].contains(tokens[next].text) { next += 1 }
             guard next < tokens.count, HDLEditing.identifier(tokens[next].text) else { continue }
-            result.append(HDLModuleDefinition(name: tokens[next].text, file: file, line: map.position(at: tokens[i].range.location).line))
+            result.append(HDLModuleDefinition(name: tokens[next].text, file: file, line: map.position(at: tokens[i].range.location).line,
+                ports: portNames(words, after: next)))
         }
         return result
     }

@@ -135,7 +135,7 @@ struct CodeEditor: NSViewRepresentable {
     var isHDL = true
     var wrapsLines = true
     var onCursor: ((Int, Int) -> Void)? = nil
-    var projectModules: (() -> [String])? = nil
+    var projectSymbols: (() -> [HDLModuleDefinition])? = nil
     var onDefinition: ((String) -> Void)? = nil
 
     let font: NSFont
@@ -402,8 +402,16 @@ struct CodeEditor: NSViewRepresentable {
             let source = textView.string as NSString
             guard range.location <= source.length, range.length <= source.length - range.location else { return [] }
             let prefix = source.substring(with: range)
-            let groups = [HDLEditing.identifiers(in: textView.string), parent.projectModules?() ?? [],
+            let definitions = parent.projectSymbols?() ?? []
+            // In a named connection, suggest the uniquely resolved module's
+            // ports instead of unrelated names from the current document.
+            let groups: [[String]]
+            if let ports = HDLEditorSymbols.instancePorts(in: textView.string, prefixStart: range.location, definitions: definitions) {
+                groups = [ports]
+            } else {
+                groups = [HDLEditing.identifiers(in: textView.string), definitions.map(\.name),
                           VerilogSyntax.keywords + VerilogSyntax.tasks]
+            }
             var seen = Set<String>()
             let candidates = groups.flatMap { $0.sorted() }.filter {
                 $0.hasPrefix(prefix) && $0 != prefix && seen.insert($0).inserted

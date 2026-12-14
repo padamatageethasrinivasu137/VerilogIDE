@@ -122,6 +122,27 @@ final class AppState: ObservableObject {
     func simulationProjectRoot(for fileURL: URL) -> URL {
         SourceIndex.projectRoot(for: fileURL, workspaceRoots: roots)
     }
+    /// Use the current project boundary and unsaved buffers; this bounded
+    /// editor lookup is independent of the simulation dependency graph.
+    func editorModuleDefinitions(for file: URL) -> [HDLModuleDefinition] {
+        let root = simulationProjectRoot(for: file)
+        let buffers = tabs.reduce(into: [URL: String]()) { $0[$1.url] = $1.text }
+        return HDLEditorSymbols.projectDefinitions(root: root, buffers: buffers)
+    }
+
+    func goToEditorModule(_ name: String, from tab: EditorTab) {
+        guard activeTabID == tab.id else { return }
+        let matches = editorModuleDefinitions(for: tab.url).filter { $0.name == name }
+        if matches.count == 1, let match = matches.first {
+            openFile(match.file, line: match.line)
+        } else if matches.isEmpty {
+            showError("Module definition not found", "No declaration of \(name) was found in the bounded project index. Local signals and macro-expanded definitions are not resolved yet.")
+        } else {
+            showError("Multiple module definitions", "More than one declaration of \(name) was found. No definition was selected automatically.\n\n" +
+                matches.prefix(12).map { "\($0.file.path):\($0.line)" }.joined(separator: "\n"))
+        }
+    }
+
     var windowTitle: String { activeProjectRoot?.lastPathComponent ?? "Verilog IDE" }
     var dirtyCount: Int { tabs.filter { $0.isDirty }.count }
     var errorCount: Int { diagnostics.filter { $0.severity == .error }.count }

@@ -13,10 +13,12 @@ public enum HDLEditing {
         let text: String
         let range: NSRange
     }
+    private static let lexicalRegex = try! NSRegularExpression(pattern: #"(?s)//[^\r\n]*|/\*.*?(?:\*/|$)|"(?:\\.|[^"\\])*"?|\\[^\s]*|(?m:^[ \t]*\x60[^\r\n]*)|\d+'[sS]?[bBoOdDhH][0-9a-fA-FxXzZ_?]+|\d[\d_]*|[A-Za-z_$][A-Za-z0-9_$]*|[^\s]"#)
+
     static func tokens(_ source: String) -> [Token] {
         guard source.utf16.count <= limit else { return [] }
         let ns = source as NSString
-        let regex = try! NSRegularExpression(pattern: #"(?s)//[^\r\n]*|/\*.*?(?:\*/|$)|"(?:\\.|[^"\\])*"?|\\[^\s]*|(?m:^[ \t]*\x60[^\r\n]*)|\d+'[sS]?[bBoOdDhH][0-9a-fA-FxXzZ_?]+|\d[\d_]*|[A-Za-z_$][A-Za-z0-9_$]*|[^\s]"#)
+        let regex = lexicalRegex
         return regex.matches(in: source, range: NSRange(location: 0, length: ns.length)).compactMap { match in
             let word = ns.substring(with: match.range)
             if word.hasPrefix("//") || word.hasPrefix("/*") || word.hasPrefix("\"") ||
@@ -36,6 +38,22 @@ public enum HDLEditing {
         let all = tokens(source)
         return all.first { identifier($0.text) && NSLocationInRange(offset, $0.range) }?.text
             ?? all.first { identifier($0.text) && NSMaxRange($0.range) == offset }?.text
+    }
+
+    /// Do not generate code inside unfinished strings, block comments or
+    /// escaped identifiers. A newline at the end of a line comment is safe.
+    private static func permitsSmartNewline(_ source: String, caret: Int) -> Bool {
+        let ns = source as NSString
+        for match in lexicalRegex.matches(in: source, range: NSRange(location: 0, length: ns.length)) {
+            let r = match.range
+            guard caret > r.location, caret <= NSMaxRange(r) else { continue }
+            let word = ns.substring(with: r)
+            if word.hasPrefix("//") { return caret == NSMaxRange(r) }
+            if word.hasPrefix("/*") { return caret == NSMaxRange(r) && word.hasSuffix("*/") && word.utf16.count >= 4 }
+            if word.hasPrefix("\"") || word.hasPrefix("\\") { return false }
+            if word.trimmingCharacters(in: .whitespaces).hasPrefix("\u{60}") { return false }
+        }
+        return true
     }
 
     private static func valid(_ range: NSRange, _ length: Int) -> Bool {
@@ -174,17 +192,23 @@ public enum HDLEditing {
             let value = ending + indent
             return Edit(range: selection, replacement: value, selection: NSRange(location: selection.location + value.utf16.count, length: 0))
         }
-        guard isHDL, selection.length == 0, ns.length <= limit else { return simple() }
+        guard isHDL, selection.length == 0, ns.length <= limit,
+              permitsSmartNewline(source, caret: selection.location) else { return simple() }
         let all = tokens(source)
         let before = all.filter { NSMaxRange($0.range) <= selection.location }
         var stack: [Frame] = []
         var corrected: String? = nil
         var prior = ""
         var sawCurrent = false
+        var lastAnchorLine = 0
+        var anchor = ""
         let closingTokens = Set(closers.values).union(["join_any", "join_none"])
         for token in before {
             let tokenLine = map.position(at: token.range.location).line
-            let anchor = leading(ns.substring(with: map.range(forLine: tokenLine)))
+            if tokenLine != lastAnchorLine {
+                anchor = leading(ns.substring(with: map.range(forLine: tokenLine)))
+                lastAnchorLine = tokenLine
+            }
             let firstOnCurrent = tokenLine == line && !sawCurrent
             if tokenLine == line { sawCurrent = true }
             if closingTokens.contains(token.text) {
@@ -210,9 +234,9 @@ public enum HDLEditing {
                firstAfter.range.location == selection.location {
                 insertion += ending + top.indent
             } else if !top.delimiter, selection.location == ns.length,
-                      trimmedSuffix.isEmpty, top.close == "end" || top.close == "endcase" ||
-                      top.close == "join" || top.close == "endgenerate" ||
-                      (["endmodule","endfunction","endtask","endinterface","endpackage","endclass","endprogram"].contains(top.close) && prior == ";") {
+                      trimmedSuffix.isEmpty,
+                      (["end","endcase","join","endgenerate"].contains(top.close) ||
+                       (["endmodule","endfunction","endtask","endinterface","endpackage","endclass","endprogram"].contains(top.close) && prior == ";")) {
                 insertion += ending + top.indent + top.close
             }
         }
@@ -229,6 +253,22 @@ public enum HDLEditing {
         }
         return Edit(range: range, replacement: rewritten + insertion,
                     selection: NSRange(location: range.location + rewritten.utf16.count + ending.utf16.count + nextIndent.utf16.count, length: 0))
+    }
+    /// Dedent a completed closing keyword when Space is typed. Waiting for
+    /// a word boundary avoids mistaking the prefix "end" of "endmodule".
+    public static func closingSpace(source: String, selection: NSRange) -> Edit? {
+        let ns = source as NSString
+        guard valid(selection, ns.length), selection.length == 0, ns.length <= limit else { return nil }
+        let map = EditorLineMap(source)
+        let start = map.range(forLine: map.position(at: selection.location).line).location
+        let prefix = ns.substring(with: NSRange(location: start, length: selection.location - start))
+        let word = prefix.trimmingCharacters(in: .whitespaces)
+        guard Set(closers.values).union(["join_any","join_none"]).contains(word), identifier(word),
+              let plan = newline(source: source, selection: selection, isHDL: true),
+              plan.range.location == start, plan.range.length == prefix.utf16.count, plan.range.length > 0,
+              let boundary = plan.replacement.firstIndex(where: { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }) else { return nil }
+        let replacement = String(plan.replacement[..<boundary]) + " "
+        return Edit(range: plan.range, replacement: replacement, selection: NSRange(location: start + replacement.utf16.count, length: 0))
     }
 }
 
@@ -263,10 +303,10 @@ public enum HDLEditorSymbols {
         var seen = Set<String>()
         var count = 0, bytes = 0
         for (url, text) in buffers.sorted(by: { $0.key.path < $1.key.path }) {
-            guard count < 128, extensions.contains(url.pathExtension.lowercased()),
-                  DocumentSafety.contains(root, url), text.utf16.count <= HDLEditing.limit,
+            guard extensions.contains(url.pathExtension.lowercased()), DocumentSafety.contains(root, url),
+                  seen.insert(url.resolvingSymlinksInPath().standardizedFileURL.path).inserted else { continue }
+            guard count < 128, text.utf16.count <= HDLEditing.limit,
                   text.utf8.count <= 2 * 1024 * 1024 - bytes else { continue }
-            guard seen.insert(url.resolvingSymlinksInPath().standardizedFileURL.path).inserted else { continue }
             count += 1; bytes += text.utf8.count
             results += definitions(in: text, file: url)
         }

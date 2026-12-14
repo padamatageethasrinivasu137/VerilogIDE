@@ -135,6 +135,8 @@ struct CodeEditor: NSViewRepresentable {
     var isHDL = true
     var wrapsLines = true
     var onCursor: ((Int, Int) -> Void)? = nil
+    var projectModules: (() -> [String])? = nil
+    var onDefinition: ((String) -> Void)? = nil
 
     let font: NSFont
 
@@ -397,9 +399,18 @@ struct CodeEditor: NSViewRepresentable {
         }
         func textView(_ textView: NSTextView, completions words: [String], forPartialWordRange range: NSRange, indexOfSelectedItem index: UnsafeMutablePointer<Int>?) -> [String] {
             guard parent.isHDL else { return words }
-            let prefix = (textView.string as NSString).substring(with: range)
-            let pool = Set(VerilogSyntax.keywords + VerilogSyntax.tasks + words)
-            return pool.filter { $0.hasPrefix(prefix) && $0 != prefix }.sorted()
+            let source = textView.string as NSString
+            guard range.location <= source.length, range.length <= source.length - range.location else { return [] }
+            let prefix = source.substring(with: range)
+            let groups = [HDLEditing.identifiers(in: textView.string), parent.projectModules?() ?? [],
+                          VerilogSyntax.keywords + VerilogSyntax.tasks]
+            var seen = Set<String>()
+            let candidates = groups.flatMap { $0.sorted() }.filter {
+                $0.hasPrefix(prefix) && $0 != prefix && seen.insert($0).inserted
+            }
+            let result = Array(candidates.prefix(150))
+            if !result.isEmpty { index?.pointee = 0 }
+            return result
         }
 
         var parent: CodeEditor
@@ -456,6 +467,8 @@ struct CodeEditor: NSViewRepresentable {
                 guard
                     let self,
                     let textView,
+                    self.parent.isActive,
+                    textView.isEditable, !textView.hasMarkedText(),
                     event.window === textView.window,
                     textView.window?.firstResponder === textView
                 else {
@@ -476,6 +489,26 @@ struct CodeEditor: NSViewRepresentable {
                 }
                 guard !control else { return event }
 
+                // F12 or Cmd+Option+G: module definition. Defer UI state
+                // publication and reject a queued request if focus has moved.
+                if self.parent.isHDL, ((!command && !option && !shift && event.keyCode == 111) ||
+                   (command && option && !shift && event.keyCode == 5)) {
+                    if let name = HDLEditing.identifier(at: textView.selectedRange(), in: textView.string) {
+                        DispatchQueue.main.async { [weak self, weak textView] in
+                            guard let self, let textView, self.parent.isActive,
+                                  textView.window?.firstResponder === textView else { return }
+                            self.parent.onDefinition?(name)
+                        }
+                    }
+                    return nil
+                }
+
+                if self.parent.isHDL, !command, !option, !shift, event.characters == " ",
+                   let edit = HDLEditing.closingSpace(source: textView.string, selection: textView.selectedRange()) {
+                    self.apply(edit, in: textView)
+                    return nil
+                }
+
                 // Explicit typed delimiters only; preserve paste, IME,
                 // command shortcuts, and ordinary text-file editing.
                 if !command && !option, let character = event.characters,
@@ -493,31 +526,31 @@ struct CodeEditor: NSViewRepresentable {
                 // Option + Up / Down: move selected line block.
                 if option && !command && !shift {
                     if event.keyCode == 126 {
-                        self.moveSelectedLines(in: textView, direction: -1)
+                        self.performLineAction(.up, in: textView)
                         return nil
                     }
 
                     if event.keyCode == 125 {
-                        self.moveSelectedLines(in: textView, direction: 1)
+                        self.performLineAction(.down, in: textView)
                         return nil
                     }
                 }
 
                 // Tab / Shift + Tab.
                 if event.keyCode == 48 && !command && !option {
-                    self.changeIndentation(in: textView, outdent: shift)
+                    self.performLineAction(shift ? .outdent : .indent, in: textView)
                     return nil
                 }
 
                 // Cmd + /: toggle comments.
-                if command && !option && event.keyCode == 44 {
-                    self.toggleLineComments(in: textView)
+                if self.parent.isHDL && command && !option && !shift && event.keyCode == 44 {
+                    self.performLineAction(.comment, in: textView)
                     return nil
                 }
 
                 // Cmd + Shift + D: duplicate selected lines.
                 if command && shift && !option && event.keyCode == 2 {
-                    self.duplicateSelectedLines(in: textView)
+                    self.performLineAction(.duplicate, in: textView)
                     return nil
                 }
 
@@ -656,97 +689,25 @@ struct CodeEditor: NSViewRepresentable {
             textView.scrollRangeToVisible(range)
         }
 
-        private func duplicateSelectedLines(in textView: NSTextView) {
-            let source = textView.string as NSString
-            let block = selectedLineBlock(in: textView)
-
-            guard block.length > 0 else { return }
-
-            let blockText = source.substring(with: block)
-            let needsLeadingNewline = !blockText.hasSuffix("\n")
-            let insertion = needsLeadingNewline
-                ? "\n" + blockText
-                : blockText
-
-            let insertionPoint = NSMaxRange(block)
-
-            textView.insertText(
-                insertion,
-                replacementRange: NSRange(
-                    location: insertionPoint,
-                    length: 0
-                )
-            )
-
-            let newBlockStart = insertionPoint + (needsLeadingNewline ? 1 : 0)
-            let newLength = (blockText as NSString).length
-            let totalLength = (textView.string as NSString).length
-            let safeLength = min(newLength, totalLength - newBlockStart)
-
-            textView.setSelectedRange(
-                NSRange(location: newBlockStart, length: safeLength)
-            )
-            textView.scrollRangeToVisible(
-                NSRange(location: newBlockStart, length: safeLength)
-            )
+        /// Native insertion is one undoable edit; verify that AppKit accepted
+        /// it before moving the selection. Text delegate delivery remains synchronous.
+        private func apply(_ edit: HDLEditing.Edit, in textView: NSTextView) {
+            let before = (textView.string as NSString).length
+            textView.insertText(edit.replacement, replacementRange: edit.range)
+            let updated = textView.string as NSString
+            let inserted = NSRange(location: edit.range.location, length: edit.replacement.utf16.count)
+            guard updated.length == before - edit.range.length + inserted.length,
+                  NSMaxRange(inserted) <= updated.length,
+                  updated.substring(with: inserted) == edit.replacement,
+                  NSMaxRange(edit.selection) <= updated.length else { return }
+            textView.setSelectedRange(edit.selection)
+            textView.scrollRangeToVisible(edit.selection)
+            publishCursor(textView)
         }
 
-        private func moveSelectedLines(
-            in textView: NSTextView,
-            direction: Int
-        ) {
-            let source = textView.string as NSString
-            let block = selectedLineBlock(in: textView)
-
-            guard block.length > 0 else { return }
-
-            let adjacent: NSRange
-
-            if direction < 0 {
-                guard block.location > 0 else { return }
-
-                adjacent = source.lineRange(
-                    for: NSRange(location: block.location - 1, length: 0)
-                )
-            } else {
-                guard NSMaxRange(block) < source.length else { return }
-
-                adjacent = source.lineRange(
-                    for: NSRange(location: NSMaxRange(block), length: 0)
-                )
-            }
-
-            let blockText = source.substring(with: block)
-            let adjacentText = source.substring(with: adjacent)
-
-            let replacement = direction < 0
-                ? blockText + adjacentText
-                : adjacentText + blockText
-
-            let combined = NSRange(
-                location: min(block.location, adjacent.location),
-                length: block.length + adjacent.length
-            )
-
-            textView.insertText(
-                replacement,
-                replacementRange: combined
-            )
-
-            let newStart = direction < 0
-                ? block.location - adjacent.length
-                : block.location + adjacent.length
-
-            let updatedLength = (textView.string as NSString).length
-            let safeStart = max(0, min(newStart, updatedLength))
-            let safeLength = min(block.length, updatedLength - safeStart)
-
-            textView.setSelectedRange(
-                NSRange(location: safeStart, length: safeLength)
-            )
-            textView.scrollRangeToVisible(
-                NSRange(location: safeStart, length: safeLength)
-            )
+        private func performLineAction(_ action: HDLEditing.LineAction, in textView: NSTextView) {
+            guard let edit = HDLEditing.lineEdit(action, source: textView.string, selection: textView.selectedRange()) else { return }
+            apply(edit, in: textView)
         }
 
         deinit {
@@ -756,246 +717,15 @@ struct CodeEditor: NSViewRepresentable {
         }
 
 
-        private func selectedLineBlock(in textView: NSTextView) -> NSRange {
-            let source = textView.string as NSString
-            let selection = textView.selectedRange()
-            let start = min(selection.location, source.length)
-
-            let first = source.lineRange(
-                for: NSRange(location: start, length: 0)
-            )
-
-            let lastPosition = selection.length > 0
-                ? min(NSMaxRange(selection) - 1, source.length)
-                : start
-
-            let last = source.lineRange(
-                for: NSRange(location: lastPosition, length: 0)
-            )
-
-            return NSRange(
-                location: first.location,
-                length: NSMaxRange(last) - first.location
-            )
-        }
-
-        private func replaceSelectedLines(
-            in textView: NSTextView,
-            transform: (String) -> String
-        ) {
-            let source = textView.string as NSString
-            let block = selectedLineBlock(in: textView)
-            let replacement = transform(source.substring(with: block))
-
-            textView.insertText(
-                replacement,
-                replacementRange: block
-            )
-
-            textView.setSelectedRange(
-                NSRange(
-                    location: block.location,
-                    length: (replacement as NSString).length
-                )
-            )
-        }
-
-        private func toggleLineComments(in textView: NSTextView) {
-            replaceSelectedLines(in: textView) { block in
-                var lines = block.components(separatedBy: "\n")
-
-                let nonEmpty = lines.filter {
-                    !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                }
-
-                let uncomment = !nonEmpty.isEmpty && nonEmpty.allSatisfy { line in
-                    let indent = line.prefix {
-                        $0 == " " || $0 == "\t"
-                    }
-                    return line.dropFirst(indent.count).hasPrefix("//")
-                }
-
-                for index in lines.indices {
-                    let line = lines[index]
-                    let indent = String(line.prefix {
-                        $0 == " " || $0 == "\t"
-                    })
-                    let content = String(line.dropFirst(indent.count))
-
-                    guard !content.isEmpty else { continue }
-
-                    if uncomment {
-                        if content.hasPrefix("//") {
-                            var remainder = String(content.dropFirst(2))
-                            if remainder.hasPrefix(" ") {
-                                remainder.removeFirst()
-                            }
-                            lines[index] = indent + remainder
-                        }
-                    } else {
-                        lines[index] = indent + "// " + content
-                    }
-                }
-
-                return lines.joined(separator: "\n")
-            }
-        }
-
-        private func changeIndentation(
-            in textView: NSTextView,
-            outdent: Bool
-        ) {
-            let selection = textView.selectedRange()
-
-            if selection.length == 0 {
-                guard !outdent else { return }
-                textView.insertText(
-                    "    ",
-                    replacementRange: selection
-                )
-                return
-            }
-
-            replaceSelectedLines(in: textView) { block in
-                let lines = block.components(separatedBy: "\n")
-
-                return lines.map { line in
-                    if !outdent {
-                        return "    " + line
-                    }
-
-                    if line.hasPrefix("    ") {
-                        return String(line.dropFirst(4))
-                    }
-
-                    if line.hasPrefix("\t") {
-                        return String(line.dropFirst())
-                    }
-
-                    let spaces = line.prefix { $0 == " " }.count
-                    return String(line.dropFirst(min(4, spaces)))
-                }
-                .joined(separator: "\n")
-            }
-        }
-
         func textView(
             _ textView: NSTextView,
             doCommandBy commandSelector: Selector
         ) -> Bool {
-            guard commandSelector == #selector(NSResponder.insertNewline(_:))
-            else {
-                return false
-            }
-
-            let source = textView.string as NSString
-            let selection = textView.selectedRange()
-            let location = min(selection.location, source.length)
-
-            let lineRange = source.lineRange(
-                for: NSRange(location: location, length: 0)
-            )
-            let currentLine = source.substring(with: lineRange)
-            let trimmedLine = currentLine.trimmingCharacters(
-                in: .whitespacesAndNewlines
-            )
-
-            var leadingWhitespace = ""
-            for character in currentLine {
-                if character == " " || character == "\t" {
-                    leadingWhitespace.append(character)
-                } else {
-                    break
-                }
-            }
-
-            // Find the latest module declaration before the cursor.
-            let prefix = source.substring(to: location) as NSString
-            let moduleRegex = try! NSRegularExpression(
-                pattern: #"(?m)^\s*module\b"#
-            )
-            let moduleMatches = moduleRegex.matches(
-                in: prefix as String,
-                range: NSRange(location: 0, length: prefix.length)
-            )
-
-            var moduleIndent = ""
-            var insideModulePorts = false
-
-            if let lastModule = moduleMatches.last {
-                let moduleLineRange = prefix.lineRange(
-                    for: lastModule.range
-                )
-                let moduleLine = prefix.substring(
-                    with: moduleLineRange
-                )
-
-                moduleIndent = String(
-                    moduleLine.prefix {
-                        $0 == " " || $0 == "\t"
-                    }
-                )
-
-                let headerStart = moduleLineRange.location
-                let header = prefix.substring(
-                    from: headerStart
-                )
-
-                let openCount = header.filter { $0 == "(" }.count
-                let closeCount = header.filter { $0 == ")" }.count
-
-                insideModulePorts = openCount > closeCount
-            }
-
-            var nextIndent = leadingWhitespace
-
-            // A closing ");" returns to the module declaration level.
-            if trimmedLine.hasSuffix(");") {
-                nextIndent = moduleIndent
-            } else if insideModulePorts {
-                // Port declarations are one level inside the module header.
-                nextIndent = moduleIndent + "    "
-            } else {
-                let closingPattern =
-                    #"^(endmodule|endcase|endfunction|endtask|endgenerate|end|join_any|join_none|join)\b"#
-
-                let isClosingLine = trimmedLine.range(
-                    of: closingPattern,
-                    options: .regularExpression
-                ) != nil
-
-                if isClosingLine {
-                    if nextIndent.hasSuffix("    ") {
-                        nextIndent.removeLast(4)
-                    } else if nextIndent.hasSuffix("\t") {
-                        nextIndent.removeLast()
-                    }
-                } else {
-                    let opensBlock =
-                        trimmedLine.range(
-                            of: #"\b(begin|generate|fork)\s*$"#,
-                            options: .regularExpression
-                        ) != nil
-                        || trimmedLine.range(
-                            of: #"\b(case|casex|casez)\b.*\)\s*$"#,
-                            options: .regularExpression
-                        ) != nil
-                        || trimmedLine.range(
-                            of: #"^(function|task)\b"#,
-                            options: .regularExpression
-                        ) != nil
-
-                    if opensBlock {
-                        nextIndent += "    "
-                    }
-                }
-            }
-
-            textView.insertText(
-                "\n" + nextIndent,
-                replacementRange: selection
-            )
-
+            guard commandSelector == #selector(NSResponder.insertNewline(_:)),
+                  !textView.hasMarkedText(), textView.isEditable,
+                  let edit = HDLEditing.newline(source: textView.string,
+                    selection: textView.selectedRange(), isHDL: parent.isHDL) else { return false }
+            apply(edit, in: textView)
             return true
         }
 

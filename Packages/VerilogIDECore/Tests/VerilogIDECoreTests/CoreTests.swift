@@ -532,4 +532,72 @@ final class CoreTests: XCTestCase {
             XCTAssertNil(index.edit(for: "(", selection: NSRange(location: source.utf16.count, length: 0)))
         }
     }
+    func testHDLNewlineAndBlockCompletion() throws {
+        func edit(_ source: String, at offset: Int? = nil, hdl: Bool = true) throws -> (String, Int) {
+            let plan = try XCTUnwrap(HDLEditing.newline(source: source,
+                selection: NSRange(location: offset ?? source.utf16.count, length: 0), isHDL: hdl))
+            let updated = (source as NSString).replacingCharacters(in: plan.range, with: plan.replacement)
+            return (updated, plan.selection.location)
+        }
+        let block = try edit("initial begin")
+        XCTAssertEqual(block.0, "initial begin\n    \nend")
+        XCTAssertEqual(block.1, "initial begin\n    ".utf16.count)
+        XCTAssertEqual(try edit("module m;").0, "module m;\n    \nendmodule")
+        XCTAssertEqual(try edit("case (sel)").0, "case (sel)\n    \nendcase")
+        XCTAssertEqual(try edit("module m(\n    input a\n);").0, "module m(\n    input a\n);\n    ")
+        XCTAssertEqual(try edit("initial begin\n    end").0, "initial begin\nend\n")
+        XCTAssertEqual(try edit("initial begin\nend", at: "initial begin".utf16.count).0, "initial begin\n    \nend")
+        XCTAssertEqual(try edit("f()", at: 2).0, "f(\n    \n)")
+        XCTAssertEqual(try edit("// begin").0, "// begin\n")
+        XCTAssertEqual(try edit("/* begin").0, "/* begin\n")
+        XCTAssertEqual(try edit("initial begin /*").0, "initial begin /*\n")
+        XCTAssertEqual(try edit("    begin", hdl: false).0, "    begin\n    ")
+        XCTAssertEqual(try edit("module m;\r\n    initial begin").0, "module m;\r\n    initial begin\r\n        \r\n    end")
+        let closer = "initial begin\n    end"
+        let space = try XCTUnwrap(HDLEditing.closingSpace(source: closer, selection: NSRange(location: closer.utf16.count, length: 0)))
+        XCTAssertEqual((closer as NSString).replacingCharacters(in: space.range, with: space.replacement), "initial begin\nend ")
+    }
+
+    func testHDLLineEditsPreserveTerminators() throws {
+        func edit(_ action: HDLEditing.LineAction, _ source: String, _ selection: NSRange) throws -> String {
+            let plan = try XCTUnwrap(HDLEditing.lineEdit(action, source: source, selection: selection))
+            let result = (source as NSString).replacingCharacters(in: plan.range, with: plan.replacement)
+            XCTAssertLessThanOrEqual(NSMaxRange(plan.selection), result.utf16.count)
+            return result
+        }
+        let source = "one\r\ntwo"
+        XCTAssertEqual(try edit(.down, source, NSRange(location: 0, length: 0)), "two\r\none")
+        XCTAssertEqual(try edit(.up, source, NSRange(location: 5, length: 0)), "two\r\none")
+        XCTAssertEqual(try edit(.duplicate, source, NSRange(location: 5, length: 0)), "one\r\ntwo\r\ntwo")
+        let mixed = "    a\r\n\tb\n"
+        let selected = NSRange(location: 0, length: mixed.utf16.count)
+        let commented = try edit(.comment, mixed, selected)
+        XCTAssertEqual(commented, "    // a\r\n\t// b\n")
+        XCTAssertEqual(try edit(.comment, commented, NSRange(location: 0, length: commented.utf16.count)), mixed)
+        XCTAssertEqual(try edit(.outdent, mixed, selected), "a\r\nb\n")
+        XCTAssertEqual(try edit(.outdent, mixed, NSRange(location: 5, length: 0)), "a\r\n\tb\n")
+        XCTAssertEqual(try edit(.indent, "😀", NSRange(location: 2, length: 0)), "😀    ")
+    }
+
+    func testHDLEditorProjectSymbolsUseOpenBuffers() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let a = root.appendingPathComponent("a.v")
+        let b = root.appendingPathComponent("b.sv")
+        try Data("module old_name; endmodule".utf8).write(to: a)
+        try Data("// module fake;\r\nmodule b; endmodule".utf8).write(to: b)
+        let build = root.appendingPathComponent("build", isDirectory: true)
+        try fm.createDirectory(at: build, withIntermediateDirectories: true)
+        try Data("module generated; endmodule".utf8).write(to: build.appendingPathComponent("g.v"))
+        let buffer = "/* module hidden; */\nmodule new_name;\ninitial $display(\"module imaginary;\");"
+        let definitions = HDLEditorSymbols.projectDefinitions(root: root, buffers: [a: buffer])
+        XCTAssertEqual(definitions.map(\.name), ["b", "new_name"])
+        XCTAssertEqual(definitions.map(\.line), [2,2])
+        XCTAssertTrue(HDLEditing.identifiers(in: "wire ready; // unseen\n$display(\"not_signal\");").contains("ready"))
+        XCTAssertFalse(HDLEditing.identifiers(in: buffer).contains("imaginary"))
+        XCTAssertEqual(HDLEditing.identifier(at: NSRange(location: 3, length: 0), in: "mux2 dut"), "mux2")
+        XCTAssertNil(HDLEditing.identifier(at: NSRange(location: 4, length: 0), in: "// mux2"))
+    }
 }

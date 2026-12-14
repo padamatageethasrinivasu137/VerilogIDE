@@ -1,0 +1,293 @@
+import Foundation
+
+/// Bounded lexical editor commands, not an HDL compiler or formatter.
+public enum HDLEditing {
+    public static let limit = 262_144
+    public struct Edit: Equatable, Sendable {
+        public let range: NSRange
+        public let replacement: String
+        public let selection: NSRange
+    }
+    public enum LineAction: Sendable { case indent, outdent, comment, duplicate, up, down }
+    struct Token {
+        let text: String
+        let range: NSRange
+    }
+    static func tokens(_ source: String) -> [Token] {
+        guard source.utf16.count <= limit else { return [] }
+        let ns = source as NSString
+        let regex = try! NSRegularExpression(pattern: #"(?s)//[^\r\n]*|/\*.*?(?:\*/|$)|"(?:\\.|[^"\\])*"?|\\[^\s]*|(?m:^[ \t]*\x60[^\r\n]*)|\d+'[sS]?[bBoOdDhH][0-9a-fA-FxXzZ_?]+|\d[\d_]*|[A-Za-z_$][A-Za-z0-9_$]*|[^\s]"#)
+        return regex.matches(in: source, range: NSRange(location: 0, length: ns.length)).compactMap { match in
+            let word = ns.substring(with: match.range)
+            if word.hasPrefix("//") || word.hasPrefix("/*") || word.hasPrefix("\"") ||
+                word.hasPrefix("\\") || word.trimmingCharacters(in: .whitespaces).hasPrefix("\u{60}") { return nil }
+            return Token(text: word, range: match.range)
+        }
+    }
+    static func identifier(_ word: String) -> Bool {
+        word.range(of: #"^[A-Za-z_$][A-Za-z0-9_$]*$"#, options: .regularExpression) != nil
+    }
+    public static func identifiers(in source: String) -> [String] {
+        Array(Set(tokens(source).map(\.text).filter(identifier))).sorted()
+    }
+    public static func identifier(at selection: NSRange, in source: String) -> String? {
+        guard selection.location >= 0, selection.location <= source.utf16.count else { return nil }
+        let offset = selection.location
+        let all = tokens(source)
+        return all.first { identifier($0.text) && NSLocationInRange(offset, $0.range) }?.text
+            ?? all.first { identifier($0.text) && NSMaxRange($0.range) == offset }?.text
+    }
+
+    private static func valid(_ range: NSRange, _ length: Int) -> Bool {
+        range.location >= 0 && range.location <= length && range.length >= 0 && range.length <= length - range.location
+    }
+    private static func leading(_ line: String) -> String {
+        String(line.prefix { $0 == " " || $0 == "\t" })
+    }
+    private static func dropIndent(_ line: String) -> String {
+        if line.hasPrefix("\t") { return String(line.dropFirst()) }
+        return String(line.dropFirst(min(4, line.prefix { $0 == " " }.count)))
+    }
+    private struct Line {
+        var body: String
+        var ending: String
+        var text: String { body + ending }
+    }
+    private static func parts(_ text: String) -> Line {
+        if text.hasSuffix("\r\n") { return Line(body: String(text.dropLast()), ending: "\r\n") }
+        if text.hasSuffix("\n") { return Line(body: String(text.dropLast()), ending: "\n") }
+        if text.hasSuffix("\r") { return Line(body: String(text.dropLast()), ending: "\r") }
+        return Line(body: text, ending: "")
+    }
+    private static func preferredEnding(_ text: String) -> String {
+        let units = Array(text.utf16)
+        guard let i = units.firstIndex(where: { $0 == 10 || $0 == 13 }) else { return "\n" }
+        if units[i] == 13 { return i + 1 < units.count && units[i + 1] == 10 ? "\r\n" : "\r" }
+        return "\n"
+    }
+
+    /// Keeps line terminators in their original slots when moving lines,
+    /// including a final unterminated line. All offsets are UTF-16.
+    public static func lineEdit(_ action: LineAction, source: String, selection: NSRange) -> Edit? {
+        let ns = source as NSString
+        guard valid(selection, ns.length) else { return nil }
+        let map = EditorLineMap(source)
+        let first = map.position(at: selection.location).line
+        let last = map.position(at: selection.length == 0 ? selection.location : NSMaxRange(selection) - 1).line
+        let firstRange = map.range(forLine: first), lastRange = map.range(forLine: last)
+        let block = NSRange(location: firstRange.location, length: NSMaxRange(lastRange) - firstRange.location)
+        var lines = (first...last).map { parts(ns.substring(with: map.range(forLine: $0))) }
+        let old = ns.substring(with: block)
+        if action == .indent && selection.length == 0 {
+            return Edit(range: selection, replacement: "    ", selection: NSRange(location: selection.location + 4, length: 0))
+        }
+        if action == .duplicate {
+            guard !old.isEmpty else { return nil }
+            let separator = lines.last?.ending.isEmpty == true ? preferredEnding(source) : ""
+            return Edit(range: NSRange(location: NSMaxRange(block), length: 0), replacement: separator + old,
+                        selection: NSRange(location: NSMaxRange(block) + separator.utf16.count, length: block.length))
+        }
+        if action == .up || action == .down {
+            let other = action == .up ? first - 1 : last + 1
+            guard other >= 1, other <= map.starts.count else { return nil }
+            let adjacentRange = map.range(forLine: other)
+            // A final empty sentinel is not a movable physical line.
+            guard adjacentRange.length > 0, block.length > 0 else { return nil }
+            let adjacent = parts(ns.substring(with: adjacentRange))
+            let original = action == .up ? [adjacent] + lines : lines + [adjacent]
+            let rotated = action == .up ? lines + [adjacent] : [adjacent] + lines
+            let rearranged = zip(rotated, original).map { Line(body: $0.0.body, ending: $0.1.ending) }
+            let start = min(block.location, adjacentRange.location)
+            let replacement = rearranged.map(\.text).joined()
+            let offset = action == .up ? 0 : rearranged[0].text.utf16.count
+            let length = action == .up ? rearranged.dropLast().map(\.text).joined().utf16.count
+                                       : rearranged.dropFirst().map(\.text).joined().utf16.count
+            return Edit(range: NSRange(location: start, length: block.length + adjacentRange.length),
+                        replacement: replacement, selection: NSRange(location: start + offset, length: length))
+        }
+        let nonempty = lines.filter { !$0.body.trimmingCharacters(in: .whitespaces).isEmpty }
+        let uncomment = !nonempty.isEmpty && nonempty.allSatisfy {
+            $0.body.dropFirst(leading($0.body).count).hasPrefix("//")
+        }
+        let initialBody = lines[0].body
+        for i in lines.indices {
+            switch action {
+            case .indent: lines[i].body = "    " + lines[i].body
+            case .outdent: lines[i].body = dropIndent(lines[i].body)
+            case .comment:
+                let indent = leading(lines[i].body)
+                let body = lines[i].body.dropFirst(indent.count)
+                guard !body.isEmpty else { continue }
+                if uncomment {
+                    var rest = body.dropFirst(2)
+                    if rest.hasPrefix(" ") { rest = rest.dropFirst() }
+                    lines[i].body = indent + rest
+                } else {
+                    lines[i].body = indent + "// " + body
+                }
+            default: break
+            }
+        }
+        let replacement = lines.map(\.text).joined()
+        guard replacement != old else { return nil }
+        let next: NSRange
+        if selection.length == 0 {
+            let relative = selection.location - block.location
+            let delta = lines[0].body.utf16.count - initialBody.utf16.count
+            next = NSRange(location: block.location + max(0, min(lines[0].body.utf16.count, relative + delta)), length: 0)
+        } else {
+            next = NSRange(location: block.location, length: replacement.utf16.count)
+        }
+        return Edit(range: block, replacement: replacement, selection: next)
+    }
+
+    private static let closers: [String: String] = [
+        "begin":"end", "case":"endcase", "casex":"endcase", "casez":"endcase",
+        "module":"endmodule", "macromodule":"endmodule", "function":"endfunction", "task":"endtask",
+        "generate":"endgenerate", "fork":"join", "interface":"endinterface",
+        "package":"endpackage", "class":"endclass", "program":"endprogram",
+        "(" : ")", "[" : "]", "{" : "}"
+    ]
+    private struct Frame {
+        let close: String
+        let line: Int
+        let indent: String
+        let delimiter: Bool
+        func accepts(_ token: String) -> Bool {
+            close == token || (close == "join" && ["join_any", "join_none"].contains(token))
+        }
+    }
+
+    /// Return preserves the line ending, corrects leading closing-keyword
+    /// indentation, and completes a newly opened block only at EOF.
+    public static func newline(source: String, selection: NSRange, isHDL: Bool) -> Edit? {
+        let ns = source as NSString
+        guard valid(selection, ns.length) else { return nil }
+        let map = EditorLineMap(source)
+        let line = map.position(at: selection.location).line
+        let lineRange = map.range(forLine: line)
+        let current = parts(ns.substring(with: lineRange))
+        let ending = current.ending.isEmpty ? preferredEnding(source) : current.ending
+        let prefix = ns.substring(with: NSRange(location: lineRange.location, length: selection.location - lineRange.location))
+        let indent = leading(prefix)
+        func simple() -> Edit {
+            let value = ending + indent
+            return Edit(range: selection, replacement: value, selection: NSRange(location: selection.location + value.utf16.count, length: 0))
+        }
+        guard isHDL, selection.length == 0, ns.length <= limit else { return simple() }
+        let all = tokens(source)
+        let before = all.filter { NSMaxRange($0.range) <= selection.location }
+        var stack: [Frame] = []
+        var corrected: String? = nil
+        var prior = ""
+        var sawCurrent = false
+        let closingTokens = Set(closers.values).union(["join_any", "join_none"])
+        for token in before {
+            let tokenLine = map.position(at: token.range.location).line
+            let anchor = leading(ns.substring(with: map.range(forLine: tokenLine)))
+            let firstOnCurrent = tokenLine == line && !sawCurrent
+            if tokenLine == line { sawCurrent = true }
+            if closingTokens.contains(token.text) {
+                if let top = stack.last, top.accepts(token.text) {
+                    if firstOnCurrent { corrected = top.indent }
+                    stack.removeLast()
+                }
+            } else if let close = closers[token.text],
+                      !(token.text == "fork" && ["disable","wait"].contains(prior)) {
+                stack.append(Frame(close: close, line: tokenLine, indent: tokenLine == line ? corrected ?? anchor : anchor,
+                                   delimiter: ["(","[","{"].contains(token.text)))
+            }
+            prior = token.text
+        }
+        let base = corrected ?? indent
+        let nextIndent = stack.last.map { $0.indent + "    " } ?? base
+        let suffix = ns.substring(with: NSRange(location: selection.location, length: max(0, NSMaxRange(lineRange) - selection.location)))
+        let trimmedSuffix = suffix.trimmingCharacters(in: .whitespacesAndNewlines)
+        let firstAfter = all.first { $0.range.location >= selection.location }
+        var insertion = ending + nextIndent
+        if let top = stack.last, top.line == line {
+            if top.delimiter, let firstAfter, top.accepts(firstAfter.text),
+               firstAfter.range.location == selection.location {
+                insertion += ending + top.indent
+            } else if !top.delimiter, selection.location == ns.length,
+                      trimmedSuffix.isEmpty, top.close == "end" || top.close == "endcase" ||
+                      top.close == "join" || top.close == "endgenerate" ||
+                      (["endmodule","endfunction","endtask","endinterface","endpackage","endclass","endprogram"].contains(top.close) && prior == ";") {
+                insertion += ending + top.indent + top.close
+            }
+        }
+        // Rewrite only the current line prefix when a leading closer needs
+        // dedenting; never alter earlier lines or a nonempty selection.
+        let range: NSRange
+        let rewritten: String
+        if let corrected, corrected != indent {
+            range = NSRange(location: lineRange.location, length: prefix.utf16.count)
+            rewritten = corrected + String(prefix.dropFirst(indent.count))
+        } else {
+            range = selection
+            rewritten = ""
+        }
+        return Edit(range: range, replacement: rewritten + insertion,
+                    selection: NSRange(location: range.location + rewritten.utf16.count + ending.utf16.count + nextIndent.utf16.count, length: 0))
+    }
+}
+
+/// Module declarations and bounded project navigation; no simulation index mutation.
+public struct HDLModuleDefinition: Equatable, Sendable {
+    public let name: String
+    public let file: URL
+    public let line: Int
+}
+public enum HDLEditorSymbols {
+    public static func definitions(in source: String, file: URL) -> [HDLModuleDefinition] {
+        let tokens = HDLEditing.tokens(source)
+        let map = EditorLineMap(source)
+        var result: [HDLModuleDefinition] = []
+        for i in tokens.indices where ["module","macromodule"].contains(tokens[i].text) {
+            var next = i + 1
+            if next < tokens.count && ["automatic","static"].contains(tokens[next].text) { next += 1 }
+            guard next < tokens.count, HDLEditing.identifier(tokens[next].text) else { continue }
+            result.append(HDLModuleDefinition(name: tokens[next].text, file: file, line: map.position(at: tokens[i].range.location).line))
+        }
+        return result
+    }
+
+    /// Explicit completion/navigation only. Scan at most 512 entries, 128
+    /// HDL documents and 2 MiB saved bytes. Open buffers override disk.
+    public static func projectDefinitions(root: URL, buffers: [URL: String]) -> [HDLModuleDefinition] {
+        let fm = FileManager.default
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .fileSizeKey]
+        let skip: Set<String> = ["build","simulation",".fpga",".git",".build","DerivedData","node_modules","reports"]
+        let extensions: Set<String> = ["v","sv","vh","svh"]
+        var results: [HDLModuleDefinition] = []
+        var seen = Set<String>()
+        var count = 0, bytes = 0
+        for (url, text) in buffers.sorted(by: { $0.key.path < $1.key.path }) {
+            guard count < 128, extensions.contains(url.pathExtension.lowercased()),
+                  DocumentSafety.contains(root, url), text.utf16.count <= HDLEditing.limit,
+                  text.utf8.count <= 2 * 1024 * 1024 - bytes else { continue }
+            guard seen.insert(url.resolvingSymlinksInPath().standardizedFileURL.path).inserted else { continue }
+            count += 1; bytes += text.utf8.count
+            results += definitions(in: text, file: url)
+        }
+        guard let enumerator = fm.enumerator(at: root, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return results }
+        var entries = 0
+        for case let url as URL in enumerator {
+            entries += 1
+            guard entries <= 512, count < 128, bytes < 2 * 1024 * 1024 else { break }
+            guard let values = try? url.resourceValues(forKeys: keys) else { continue }
+            if values.isSymbolicLink == true || (values.isDirectory == true && skip.contains(url.lastPathComponent)) {
+                enumerator.skipDescendants(); continue
+            }
+            guard values.isRegularFile == true, extensions.contains(url.pathExtension.lowercased()),
+                  let size = values.fileSize, size <= HDLEditing.limit,
+                  size <= 2 * 1024 * 1024 - bytes,
+                  DocumentSafety.contains(root, url),
+                  seen.insert(url.resolvingSymlinksInPath().standardizedFileURL.path).inserted,
+                  let doc = try? DocumentSafety.read(url), doc.data.count <= 2 * 1024 * 1024 - bytes else { continue }
+            count += 1; bytes += doc.data.count
+            results += definitions(in: doc.text, file: url)
+        }
+        return results.sorted { ($0.name, $0.file.path, $0.line) < ($1.name, $1.file.path, $1.line) }
+    }
+}

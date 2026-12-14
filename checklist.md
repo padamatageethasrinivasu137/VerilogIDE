@@ -128,3 +128,5 @@ Next: verify BASE-04/05/06 and SCOPE-01/02 on macOS; P00 remains open. Do not ch
 
 - [ ] ED-14 HDL bracket matching and native single-key pairing/wrapping/closer skip; bounded UTF-16 lexical index ignores strings/comments/escaped identifiers. Core regressions added; native input, undo, visual underline, find coexistence and large-file behavior pending.
 ED-13 owner confirms missing-module error now displays without prior pause; CI 49233947317 passed. Broader cursor/reload and Save/Run regression remains open.
+
+ED-14 focused Linux Swift 6.2.1 strict-concurrency probe: 18 assertions passed; native CI and owner acceptance remain pending.

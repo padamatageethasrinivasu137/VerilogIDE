@@ -224,7 +224,14 @@ struct CodeEditor: NSViewRepresentable {
             return
         }
 
+        let languageChanged = context.coordinator.parent.isHDL != isHDL
         context.coordinator.parent = self
+
+        if languageChanged {
+            context.coordinator.invalidateBrackets()
+            context.coordinator.highlight(in: tv)
+            context.coordinator.publishCursor(tv)
+        }
 
         if tv.string != text {
             let previous = tv.selectedRange()
@@ -331,6 +338,10 @@ struct CodeEditor: NSViewRepresentable {
             let length = (view.string as NSString).length
             let next = brackets(in: view)?.matchingRanges(at: view.selectedRange()) ?? []
             guard bracketClearRequired || next != bracketRanges else { return }
+            if bracketRanges.isEmpty && next.isEmpty {
+                bracketClearRequired = false
+                return
+            }
             let clearing = bracketClearRequired
                 ? [NSRange(location: 0, length: length)] : bracketRanges
             for range in clearing where range.length > 0 && NSMaxRange(range) <= length {
@@ -350,10 +361,12 @@ struct CodeEditor: NSViewRepresentable {
             guard parent.isHDL, !view.hasMarkedText(), view.isEditable,
                   let edit = brackets(in: view)?.edit(for: character, selection: view.selectedRange()) else { return false }
             if let replacement = edit.replacement {
-                view.insertText(replacement, replacementRange: view.selectedRange())
+                let original = view.selectedRange()
+                let before = (view.string as NSString).length
+                view.insertText(replacement, replacementRange: original)
+                // Do not reposition the caret if native insertion was rejected.
+                guard (view.string as NSString).length == before - original.length + (replacement as NSString).length else { return true }
             }
-            // Native insertText may be rejected by the editor. Do not set an
-            // out-of-range selection in that case.
             guard NSMaxRange(edit.selection) <= (view.string as NSString).length else { return true }
             view.setSelectedRange(edit.selection)
             publishCursor(view)

@@ -234,6 +234,7 @@ struct CodeEditor: NSViewRepresentable {
             tv.setSelectedRange(NSRange(location: start, length: min(previous.length, limit - start)))
             context.coordinator.documentUndo.removeAllActions()
             context.coordinator.lineMap = EditorLineMap(text)
+            context.coordinator.invalidateBrackets()
             context.coordinator.gutter?.invalidateLines()
             context.coordinator.highlight(in: tv)
             context.coordinator.publishCursor(tv)
@@ -305,6 +306,59 @@ struct CodeEditor: NSViewRepresentable {
         var lineMap = EditorLineMap("")
         func undoManager(for view: NSTextView) -> UndoManager? { documentUndo }
         private var cursorUpdatePending = false
+        private var bracketIndex: HDLBracketIndex?
+        private var bracketIndexBuilt = false
+        private var bracketRanges: [NSRange] = []
+        private var bracketClearRequired = false
+
+        func invalidateBrackets() {
+            bracketIndex = nil
+            bracketIndexBuilt = false
+            bracketClearRequired = true
+        }
+
+        private func brackets(in view: NSTextView) -> HDLBracketIndex? {
+            guard parent.isHDL else { return nil }
+            if !bracketIndexBuilt {
+                bracketIndex = HDLBracketIndex(view.string)
+                bracketIndexBuilt = true
+            }
+            return bracketIndex
+        }
+
+        private func renderBrackets(in view: NSTextView) {
+            guard let layout = view.layoutManager else { return }
+            let length = (view.string as NSString).length
+            let next = brackets(in: view)?.matchingRanges(at: view.selectedRange()) ?? []
+            guard bracketClearRequired || next != bracketRanges else { return }
+            let clearing = bracketClearRequired
+                ? [NSRange(location: 0, length: length)] : bracketRanges
+            for range in clearing where range.length > 0 && NSMaxRange(range) <= length {
+                layout.removeTemporaryAttribute(.underlineStyle, forCharacterRange: range)
+                layout.removeTemporaryAttribute(.underlineColor, forCharacterRange: range)
+            }
+            bracketClearRequired = false
+            bracketRanges = next
+            for range in next {
+                layout.addTemporaryAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, forCharacterRange: range)
+                layout.addTemporaryAttribute(.underlineColor, value: NSColor.controlAccentColor, forCharacterRange: range)
+            }
+            view.needsDisplay = true
+        }
+
+        private func handleBracketKey(_ character: String, in view: NSTextView) -> Bool {
+            guard parent.isHDL, !view.hasMarkedText(), view.isEditable,
+                  let edit = brackets(in: view)?.edit(for: character, selection: view.selectedRange()) else { return false }
+            if let replacement = edit.replacement {
+                view.insertText(replacement, replacementRange: view.selectedRange())
+            }
+            // Native insertText may be rejected by the editor. Do not set an
+            // out-of-range selection in that case.
+            guard NSMaxRange(edit.selection) <= (view.string as NSString).length else { return true }
+            view.setSelectedRange(edit.selection)
+            publishCursor(view)
+            return true
+        }
 
         /// Selection changes can be delivered synchronously by AppKit during
         /// updateNSView (diagnostic jumps, reloads, or layout changes).
@@ -319,6 +373,7 @@ struct CodeEditor: NSViewRepresentable {
                 guard let view, view.window != nil,
                       self.scroll?.documentView === view,
                       self.parent.isActive else { return }
+                self.renderBrackets(in: view)
                 let p = self.lineMap.position(at: view.selectedRange().location)
                 self.parent.onCursor?(p.line, p.column)
             }
@@ -407,6 +462,14 @@ struct CodeEditor: NSViewRepresentable {
                     return nil
                 }
                 guard !control else { return event }
+
+                // Explicit typed delimiters only; preserve paste, IME,
+                // command shortcuts, and ordinary text-file editing.
+                if !command && !option, let character = event.characters,
+                   ["(", ")", "[", "]", "{", "}"].contains(character),
+                   self.handleBracketKey(character, in: textView) {
+                    return nil
+                }
 
                 // Option + Delete: delete backwards on this line only.
                 if option && !command && event.keyCode == 51 {
@@ -931,6 +994,7 @@ struct CodeEditor: NSViewRepresentable {
             // Text must reach the document synchronously before Save, Run or close.
             if parent.text != tv.string { parent.text = tv.string }
             lineMap = EditorLineMap(tv.string)
+            invalidateBrackets()
             // The shared gutter observes NSText.didChangeNotification directly.
             publishCursor(tv)
             scheduleHighlight(in: tv)

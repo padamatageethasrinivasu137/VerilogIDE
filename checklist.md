@@ -125,3 +125,6 @@ Next: verify BASE-04/05/06 and SCOPE-01/02 on macOS; P00 remains open. Do not ch
 - [ ] FS-16 Swift 6 event monitor compatibility: return Sendable Bool from main-actor bridge, preserve original event or nil in synchronous callback. Focused Swift 6 strict concurrency probe passed; native SDK warning and keyboard retest pending.
 
 - [ ] ED-13 Diagnostic navigation, reload and selection cursor publication deferred/coalesced outside SwiftUI view updates; synchronous document text binding preserved. Six focused mock scheduler assertions passed; native failed-build/diagnostic navigation and Save/Run regression pending.
+
+- [ ] ED-14 HDL bracket matching and native single-key pairing/wrapping/closer skip; bounded UTF-16 lexical index ignores strings/comments/escaped identifiers. Core regressions added; native input, undo, visual underline, find coexistence and large-file behavior pending.
+ED-13 owner confirms missing-module error now displays without prior pause; CI 49233947317 passed. Broader cursor/reload and Save/Run regression remains open.

@@ -493,4 +493,43 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try store.remove(id))
         XCTAssertEqual(try String(contentsOf: outside, encoding: .utf8), "preserve")
     }
+    func testHDLBracketIndexLexicalMatching() throws {
+        let source = "😀 module m; // )\r\nwire [3:0] a; assign a = {f(a[0]), 1'b0}; /* [ */ $display(\"(\\\")\"); \\foo[bar ; endmodule"
+        let index = try XCTUnwrap(HDLBracketIndex(source))
+        let ns = source as NSString
+        let open = ns.range(of: "{").location
+        let close = ns.range(of: "}").location
+        XCTAssertEqual(index.matchingRanges(at: NSRange(location: open, length: 0)),
+                       [NSRange(location: open, length: 1), NSRange(location: close, length: 1)])
+        let comment = ns.range(of: "// )").location + 3
+        XCTAssertTrue(index.matchingRanges(at: NSRange(location: comment, length: 0)).isEmpty)
+        XCTAssertNil(index.edit(for: "(", selection: NSRange(location: comment, length: 0)))
+        let escaped = ns.range(of: "\\foo[bar").location + 4
+        XCTAssertTrue(index.matchingRanges(at: NSRange(location: escaped, length: 0)).isEmpty)
+        let stringBracket = ns.range(of: "\"(").location + 1
+        XCTAssertNil(index.edit(for: "[", selection: NSRange(location: stringBracket, length: 0)))
+        let malformed = try XCTUnwrap(HDLBracketIndex("([)]"))
+        XCTAssertTrue(malformed.matchingRanges(at: NSRange(location: 0, length: 0)).isEmpty)
+        XCTAssertNil(HDLBracketIndex(String(repeating: "x", count: HDLBracketIndex.maximumLength + 1)))
+    }
+
+    func testHDLBracketPairEditing() throws {
+        let empty = try XCTUnwrap(HDLBracketIndex(""))
+        let insertion = try XCTUnwrap(empty.edit(for: "[", selection: NSRange(location: 0, length: 0)))
+        XCTAssertEqual(insertion.replacement, "[]")
+        XCTAssertEqual(insertion.selection, NSRange(location: 1, length: 0))
+        let text = try XCTUnwrap(HDLBracketIndex("a + b"))
+        let wrapped = try XCTUnwrap(text.edit(for: "(", selection: NSRange(location: 0, length: 5)))
+        XCTAssertEqual(wrapped.replacement, "(a + b)")
+        XCTAssertEqual(wrapped.selection, NSRange(location: 1, length: 5))
+        XCTAssertNil(text.edit(for: "(", selection: NSRange(location: 0, length: 0)))
+        let pair = try XCTUnwrap(HDLBracketIndex("()"))
+        let skip = try XCTUnwrap(pair.edit(for: ")", selection: NSRange(location: 1, length: 0)))
+        XCTAssertNil(skip.replacement)
+        XCTAssertEqual(skip.selection.location, 2)
+        for source in ["// comment", "/* comment", "\"string", "\\identifier"] {
+            let index = try XCTUnwrap(HDLBracketIndex(source))
+            XCTAssertNil(index.edit(for: "(", selection: NSRange(location: source.utf16.count, length: 0)))
+        }
+    }
 }

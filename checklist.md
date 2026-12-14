@@ -132,5 +132,5 @@ ED-13 owner confirms missing-module error now displays without prior pause; CI 4
 ED-14 focused Linux Swift 6.2.1 strict-concurrency probe: 18 assertions passed; native CI and owner acceptance remain pending.
 
 ED-14 owner reports bracket editing works; native CI run 49235329749 completed successfully. The TPC diagnostic pause resumed normally, but its stack was not captured; root cause remains unconfirmed.
-- [ ] ED-15 Smart HDL Return indentation, leading closer dedent on Return/Space, conservative EOF block completion, native line commands with CRLF/final-line regression tests. Native acceptance pending.
+- [ ] ED-15 Smart HDL Return indentation, leading closer dedent on Return/Space, conservative block completion at EOF or before a distinct enclosing closer, native line commands with CRLF/final-line regression tests. Native acceptance pending.
 - [ ] ED-16 Native Ctrl+Space lexical identifier/project module completion and F12/Cmd+Option+G unique module navigation; bounded project scan overlays open buffers. No full semantic parser; native acceptance pending.

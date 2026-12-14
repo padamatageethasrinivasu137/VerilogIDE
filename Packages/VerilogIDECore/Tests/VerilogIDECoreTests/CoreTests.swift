@@ -544,6 +544,11 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(block.1, "initial begin\n    ".utf16.count)
         XCTAssertEqual(try edit("module m;").0, "module m;\n    \nendmodule")
         XCTAssertEqual(try edit("case (sel)").0, "case (sel)\n    \nendcase")
+        let nested = "module m;\n    initial begin\nendmodule"
+        XCTAssertEqual(try edit(nested, at: "module m;\n    initial begin".utf16.count).0,
+                       "module m;\n    initial begin\n        \n    end\nendmodule")
+        XCTAssertEqual(try edit("    if (sel)").0, "    if (sel)\n        ")
+        XCTAssertEqual(try edit("case (sel)\n    1:").0, "case (sel)\n    1:\n        ")
         XCTAssertEqual(try edit("module m(\n    input a\n);").0, "module m(\n    input a\n);\n    ")
         XCTAssertEqual(try edit("initial begin\n    end").0, "initial begin\nend\n")
         XCTAssertEqual(try edit("initial begin\nend", at: "initial begin".utf16.count).0, "initial begin\n    \nend")

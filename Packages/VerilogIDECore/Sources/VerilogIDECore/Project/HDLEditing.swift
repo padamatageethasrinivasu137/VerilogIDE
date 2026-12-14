@@ -27,7 +27,9 @@ public enum HDLEditing {
         }
     }
     static func identifier(_ word: String) -> Bool {
-        word.range(of: #"^[A-Za-z_$][A-Za-z0-9_$]*$"#, options: .regularExpression) != nil
+        func start(_ c: UInt8) -> Bool { (65...90).contains(c) || (97...122).contains(c) || c == 95 || c == 36 }
+        guard let first = word.utf8.first, start(first) else { return false }
+        return word.utf8.dropFirst().allSatisfy { start($0) || (48...57).contains($0) }
     }
     public static func identifiers(in source: String) -> [String] {
         Array(Set(tokens(source).map(\.text).filter(identifier))).sorted()
@@ -177,7 +179,8 @@ public enum HDLEditing {
     }
 
     /// Return preserves the line ending, corrects leading closing-keyword
-    /// indentation, and completes a newly opened block only at EOF.
+    /// indentation, and completes a newly opened block at EOF or directly
+    /// before a distinct enclosing closer when no existing closer intervenes.
     public static func newline(source: String, selection: NSRange, isHDL: Bool) -> Edit? {
         let ns = source as NSString
         guard valid(selection, ns.length) else { return nil }
@@ -200,6 +203,7 @@ public enum HDLEditing {
         var corrected: String? = nil
         var prior = ""
         var sawCurrent = false
+        var currentTokens: [String] = []
         var lastAnchorLine = 0
         var anchor = ""
         let closingTokens = Set(closers.values).union(["join_any", "join_none"])
@@ -210,7 +214,7 @@ public enum HDLEditing {
                 lastAnchorLine = tokenLine
             }
             let firstOnCurrent = tokenLine == line && !sawCurrent
-            if tokenLine == line { sawCurrent = true }
+            if tokenLine == line { sawCurrent = true; currentTokens.append(token.text) }
             if closingTokens.contains(token.text) {
                 if let top = stack.last, top.accepts(token.text) {
                     if firstOnCurrent { corrected = top.indent }
@@ -224,7 +228,19 @@ public enum HDLEditing {
             prior = token.text
         }
         let base = corrected ?? indent
-        let nextIndent = stack.last.map { $0.indent + "    " } ?? base
+        var nextIndent = stack.last.map { $0.indent + "    " } ?? base
+        // Unbraced control statements and case labels get one continuation
+        // level. On the following ordinary statement the enclosing block
+        // anchor naturally restores the previous indentation.
+        let controls: Set<String> = ["if","else","for","while","repeat","forever","always","always_ff","always_comb","always_latch","initial"]
+        if let first = currentTokens.first, controls.contains(first),
+           !currentTokens.contains("begin"), !currentTokens.contains(";"),
+           currentTokens.last == ")" || currentTokens.count == 1 {
+            nextIndent = base + "    "
+        } else if stack.last?.close == "endcase", currentTokens.last == ":",
+                  !currentTokens.contains("?") {
+            nextIndent = base + "    "
+        }
         let suffix = ns.substring(with: NSRange(location: selection.location, length: max(0, NSMaxRange(lineRange) - selection.location)))
         let trimmedSuffix = suffix.trimmingCharacters(in: .whitespacesAndNewlines)
         let firstAfter = all.first { $0.range.location >= selection.location }
@@ -233,8 +249,15 @@ public enum HDLEditing {
             if top.delimiter, let firstAfter, top.accepts(firstAfter.text),
                firstAfter.range.location == selection.location {
                 insertion += ending + top.indent
-            } else if !top.delimiter, selection.location == ns.length,
-                      trimmedSuffix.isEmpty,
+            } else if !top.delimiter, trimmedSuffix.isEmpty,
+                      (selection.location == ns.length ||
+                       (firstAfter.map { following in
+                           !top.accepts(following.text) &&
+                           stack.dropLast().last?.accepts(following.text) == true &&
+                           ns.substring(with: NSRange(location: selection.location,
+                               length: following.range.location - selection.location))
+                               .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                       } ?? false)),
                       (["end","endcase","join","endgenerate"].contains(top.close) ||
                        (["endmodule","endfunction","endtask","endinterface","endpackage","endclass","endprogram"].contains(top.close) && prior == ";")) {
                 insertion += ending + top.indent + top.close
@@ -259,8 +282,7 @@ public enum HDLEditing {
     public static func closingSpace(source: String, selection: NSRange) -> Edit? {
         let ns = source as NSString
         guard valid(selection, ns.length), selection.length == 0, ns.length <= limit else { return nil }
-        let map = EditorLineMap(source)
-        let start = map.range(forLine: map.position(at: selection.location).line).location
+        let start = ns.lineRange(for: NSRange(location: selection.location, length: 0)).location
         let prefix = ns.substring(with: NSRange(location: start, length: selection.location - start))
         let word = prefix.trimmingCharacters(in: .whitespaces)
         guard Set(closers.values).union(["join_any","join_none"]).contains(word), identifier(word),

@@ -236,6 +236,7 @@ struct CodeEditor: NSViewRepresentable {
             context.coordinator.lineMap = EditorLineMap(text)
             context.coordinator.gutter?.invalidateLines()
             context.coordinator.highlight(in: tv)
+            context.coordinator.publishCursor(tv)
         }
 
         if tv.font != font { tv.font = font }
@@ -261,6 +262,7 @@ struct CodeEditor: NSViewRepresentable {
             tv.setSelectedRange(range)
             tv.scrollRangeToVisible(range)
             context.coordinator.lastJumpToken = request.token
+            context.coordinator.publishCursor(tv)
             DispatchQueue.main.async {
                 if context.coordinator.parent.isActive,
                    context.coordinator.parent.focusRequest != nil { tv.window?.makeFirstResponder(tv) }
@@ -302,10 +304,24 @@ struct CodeEditor: NSViewRepresentable {
         var lastFocusRequest: UUID?
         var lineMap = EditorLineMap("")
         func undoManager(for view: NSTextView) -> UndoManager? { documentUndo }
+        private var cursorUpdatePending = false
+
+        /// Selection changes can be delivered synchronously by AppKit during
+        /// updateNSView (diagnostic jumps, reloads, or layout changes).
+        /// Coalesce status-only publication and read the latest selection
+        /// after SwiftUI finishes its current update. Never defer text edits.
         func publishCursor(_ view: NSTextView) {
-            guard parent.isActive else { return }
-            let p = lineMap.position(at: view.selectedRange().location)
-            parent.onCursor?(p.line, p.column)
+            guard !cursorUpdatePending else { return }
+            cursorUpdatePending = true
+            DispatchQueue.main.async { [weak self, weak view] in
+                guard let self else { return }
+                self.cursorUpdatePending = false
+                guard let view, view.window != nil,
+                      self.scroll?.documentView === view,
+                      self.parent.isActive else { return }
+                let p = self.lineMap.position(at: view.selectedRange().location)
+                self.parent.onCursor?(p.line, p.column)
+            }
         }
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let view = notification.object as? NSTextView else { return }

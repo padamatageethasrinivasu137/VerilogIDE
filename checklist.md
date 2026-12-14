@@ -123,3 +123,5 @@ Next: verify BASE-04/05/06 and SCOPE-01/02 on macOS; P00 remains open. Do not ch
 - [ ] DOC-06 Crash/forced-stop recovery snapshots in private Application Support, explicit restore, preserved byte baseline, save/discard cleanup, and error indicator. Owner confirms UI-107/FS-107 behavior works; expanded acceptance matrix remains open. Recovery coalescing interval 0.5s; 14 focused Linux recovery-store assertions passed; native forced-stop/relaunch and conflict tests pending.
 
 - [ ] FS-16 Swift 6 event monitor compatibility: return Sendable Bool from main-actor bridge, preserve original event or nil in synchronous callback. Focused Swift 6 strict concurrency probe passed; native SDK warning and keyboard retest pending.
+
+- [ ] ED-13 Diagnostic navigation, reload and selection cursor publication deferred/coalesced outside SwiftUI view updates; synchronous document text binding preserved. Six focused mock scheduler assertions passed; native failed-build/diagnostic navigation and Save/Run regression pending.

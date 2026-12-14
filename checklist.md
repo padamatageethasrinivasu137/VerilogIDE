@@ -121,3 +121,5 @@ Next: verify BASE-04/05/06 and SCOPE-01/02 on macOS; P00 remains open. Do not ch
 - [ ] FS-15 Actual explorer first-responder shortcut routing (Return, Cmd+C/X/V/D/A, Cmd-Delete, Cmd-Option-Delete), no automatic editor focus theft on sidebar selection, modal/hidden/other responder pass-through; core decoding regression added, native acceptance pending.
 
 - [ ] DOC-06 Crash/forced-stop recovery snapshots in private Application Support, explicit restore, preserved byte baseline, save/discard cleanup, and error indicator. Owner confirms UI-107/FS-107 behavior works; expanded acceptance matrix remains open. Recovery coalescing interval 0.5s; 14 focused Linux recovery-store assertions passed; native forced-stop/relaunch and conflict tests pending.
+
+- [ ] FS-16 Swift 6 event monitor compatibility: return Sendable Bool from main-actor bridge, preserve original event or nil in synchronous callback. Focused Swift 6 strict concurrency probe passed; native SDK warning and keyboard retest pending.

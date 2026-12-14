@@ -140,10 +140,14 @@ final class SidebarNativeHost: NSView {
         super.viewDidMoveToWindow()
         guard window != nil, keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            MainActor.assumeIsolated {
-                guard let self else { return event }
-                return self.route(event)
+            // AppKit invokes local event monitors synchronously on the main
+            // thread. Only return the Sendable routing decision across the
+            // actor bridge; NSEvent itself stays in the original callback.
+            let handled = MainActor.assumeIsolated {
+                guard let self else { return false }
+                return self.route(event) == nil
             }
+            return handled ? nil : event
         }
     }
 

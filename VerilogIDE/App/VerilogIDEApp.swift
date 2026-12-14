@@ -142,6 +142,7 @@ struct VerilogIDEApp: App {
                 Button("Editor Rendering Lab…") { EditorRenderingLab.show() }
             }
             CommandMenu("Go") {
+                Button("Go to Line…") { app.promptGoToLine() }.disabled(app.activeTab == nil)
                 Button("Command Palette…") { app.showPalette = true }.keyboardShortcut("p", modifiers: [.command, .shift])
                 Button("Find in Files") { app.bottomTab = .search; app.showBottomPanel = true }.keyboardShortcut("f", modifiers: [.command, .shift])
                 Button("Simulation History") { app.bottomTab = .history; app.showBottomPanel = true }

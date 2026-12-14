@@ -138,3 +138,6 @@ ED-14 owner reports bracket editing works; native CI run 49235329749 completed s
 ED-16 added lexical ANSI/simple non-ANSI port lists and contextual named-port completion for uniquely resolved simple/parameterized module instances. Native completion popup acceptance pending.
 
 ED-15/16 focused Linux Swift 6.2.1 probe compiled exact final core/dependency blobs with strict concurrency and warnings as errors: 36 assertions, zero failures. Native CI/UI verification pending; phase gates unchanged.
+
+ED-15/16 CI run 49238176466 completed successfully; owner requested continuation, detailed native acceptance still pending.
+- [ ] ED-17 Find/replace snapshot safety, literal case/whole-identifier options, bounded matches, current selection navigation, replacement refresh, inactive command discard and go-to-line implemented. 10 focused core assertions passed; native undo/focus and search UI acceptance pending.

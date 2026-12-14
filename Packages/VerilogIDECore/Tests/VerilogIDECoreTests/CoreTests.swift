@@ -617,4 +617,17 @@ final class CoreTests: XCTestCase {
         let legacy = HDLEditorSymbols.definitions(in: "module m(a,b,y); input a,b; output y; endmodule", file: file)
         XCTAssertEqual(legacy.first?.ports, ["a","b","y"])
     }
+    func testEditorSearchLiteralBoundariesAndReplacement() {
+        let search = EditorSearch("😀 mux MUX mux2 $mux mux", query: "mux", wholeWord: true)
+        XCTAssertEqual(search.ranges.map(\.location), [3, 7, 21])
+        XCTAssertEqual(search.next(from: search.ranges[0]), 1)
+        XCTAssertEqual(search.next(from: search.ranges[0], backwards: true), 2)
+        XCTAssertEqual(EditorSearch("mux MUX", query: "mux", caseSensitive: true).ranges.count, 1)
+        XCTAssertTrue(EditorSearch("aaa", query: "a", limit: 2).truncated)
+        XCTAssertFalse(EditorSearch("aa", query: "a", limit: 2).truncated)
+        XCTAssertEqual(EditorSearch.replacingAll("a a", query: "a", replacement: "aa"), "aa aa")
+        XCTAssertEqual(EditorSearch.replacingAll("a a", query: "a", replacement: ""), " ")
+        XCTAssertNil(EditorSearch.replacingAll("a a", query: "a", replacement: "zz", maximumUTF16: 4))
+        XCTAssertNil(EditorSearch.replacingAll(String(repeating: "a", count: 10001), query: "a", replacement: "b"))
+    }
 }

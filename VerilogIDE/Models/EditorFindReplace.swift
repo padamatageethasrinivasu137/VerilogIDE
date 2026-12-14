@@ -1,6 +1,7 @@
 
 import SwiftUI
 import AppKit
+import VerilogIDECore
 
 enum EditorFindReplaceMode: String {
     case find = "Find"
@@ -17,9 +18,13 @@ struct EditorFindReplaceBar: View {
     @Binding var replaceRevision: Int
     @Binding var replaceAllRevision: Int
 
+    @Binding var caseSensitive: Bool
+    @Binding var wholeWord: Bool
+    let matchStatus: String
     @FocusState private var findFocused: Bool
 
     var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 8) {
             Button {
                 mode = mode == .find ? .replace : .find
@@ -59,6 +64,10 @@ struct EditorFindReplaceBar: View {
             .help("Next match")
             .disabled(query.isEmpty)
 
+            Toggle("Aa", isOn: $caseSensitive).toggleStyle(.button).help("Match case")
+            Toggle("Word", isOn: $wholeWord).toggleStyle(.button).help("Match whole identifier")
+            Text(matchStatus).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+
             if mode == .replace {
                 TextField("Replace with", text: $replacement)
                     .textFieldStyle(.roundedBorder)
@@ -93,278 +102,127 @@ struct EditorFindReplaceBar: View {
         .padding(.vertical, 7)
         .background(.bar)
         .overlay(alignment: .bottom) { Divider() }
+        }
         .onAppear { findFocused = true }
         .onExitCommand { isPresented = false }
     }
 }
 
+/// All changes occur in the deferred editor update, never in SwiftUI layout.
+@MainActor
 final class EditorFindReplaceEngine {
-    private var matches: [NSRange] = []
-    private var activeIndex: Int?
-
+    private var search = EditorSearch("", query: "")
+    private var snapshot: String?
     private var previousQuery: String?
-    private var previousText: String?
-
+    private var previousCase = false
+    private var previousWord = false
     private var nextRevision = 0
     private var previousRevision = 0
     private var replaceRevision = 0
     private var replaceAllRevision = 0
+    private var painted = false
 
-    private weak var flashTextView: NSTextView?
-    private var flashRange: NSRange?
-    private var flashAlpha: CGFloat = 0
-    private var flashGeneration = 0
+    func discardCommands(next: Int, previous: Int, replace: Int, replaceAll: Int) {
+        nextRevision = next; previousRevision = previous
+        replaceRevision = replace; replaceAllRevision = replaceAll
+    }
 
-    func update(
-        textView: NSTextView,
-        isPresented: Bool,
-        query: String,
-        replacement: String,
-        next: Int,
-        previous: Int,
-        replace: Int,
-        replaceAll: Int
-    ) {
+    func update(textView: NSTextView, isPresented: Bool, query: String, replacement: String,
+                next: Int, previous: Int, replace: Int, replaceAll: Int,
+                caseSensitive: Bool, wholeWord: Bool) -> String {
+        let goNext = next != nextRevision, goPrevious = previous != previousRevision
+        let replaceOne = replace != replaceRevision, replaceEvery = replaceAll != replaceAllRevision
+        discardCommands(next: next, previous: previous, replace: replace, replaceAll: replaceAll)
         guard isPresented else {
             clear(in: textView)
-            return
+            return ""
         }
 
+        let changedQuery = previousQuery != query || previousCase != caseSensitive || previousWord != wholeWord
         let text = textView.string
-        let queryChanged = previousQuery != query
-        let textChanged = previousText != text
-
-        if queryChanged || textChanged {
-            previousQuery = query
-            previousText = text
-            rebuildMatches(in: textView, query: query)
-
-            if !matches.isEmpty {
-                navigate(to: 0, in: textView)
-            } else {
-                activeIndex = nil
+        if changedQuery || snapshot != text {
+            rebuild(text, query: query, caseSensitive: caseSensitive, wholeWord: wholeWord)
+        }
+        var status: String?
+        // Do not execute a queued destructive request against a new query.
+        if changedQuery {
+            if !query.isEmpty, let i = search.next(from: NSRange(location: textView.selectedRange().location, length: 0)) {
+                navigate(i, in: textView)
             }
+        } else if replaceEvery {
+            if search.truncated {
+                status = "Too many matches; narrow search"
+            } else if let result = EditorSearch.replacingAll(text, query: query, replacement: replacement,
+                        caseSensitive: caseSensitive, wholeWord: wholeWord) {
+                if result != text {
+                    textView.insertText(result, replacementRange: NSRange(location: 0, length: text.utf16.count))
+                }
+                if textView.string == result { status = "Replaced \(search.ranges.count)" }
+                rebuild(textView.string, query: query, caseSensitive: caseSensitive, wholeWord: wholeWord)
+            } else if !search.ranges.isEmpty {
+                status = "Replacement exceeds editor limit"
+            }
+        } else if replaceOne {
+            let selected = textView.selectedRange()
+            if search.ranges.contains(selected) {
+                if replacement.utf16.count <= 16 * 1024 * 1024 - (text.utf16.count - selected.length) {
+                    let expected = (text as NSString).replacingCharacters(in: selected, with: replacement)
+                    textView.insertText(replacement, replacementRange: selected)
+                    rebuild(textView.string, query: query, caseSensitive: caseSensitive, wholeWord: wholeWord)
+                    if textView.string == expected {
+                        let offset = selected.location + replacement.utf16.count
+                        if let index = search.ranges.firstIndex(where: { $0.location >= offset }) {
+                            navigate(index, in: textView)
+                        }
+                    }
+                } else { status = "Replacement exceeds editor limit" }
+            } else if let index = search.next(from: selected) {
+                navigate(index, in: textView)
+            }
+        } else if goNext || goPrevious {
+            if let i = search.next(from: textView.selectedRange(), backwards: goPrevious) { navigate(i, in: textView) }
         }
-
-        if next != nextRevision {
-            nextRevision = next
-            navigateNext(in: textView)
-        }
-
-        if previous != previousRevision {
-            previousRevision = previous
-            navigatePrevious(in: textView)
-        }
-
-        if replace != replaceRevision {
-            replaceRevision = replace
-            replaceCurrent(in: textView, replacement: replacement)
-        }
-
-        if replaceAll != replaceAllRevision {
-            replaceAllRevision = replaceAll
-            replaceEverything(in: textView, replacement: replacement)
-        }
-
         render(in: textView)
+        if let status { return status }
+        if query.isEmpty { return "" }
+        if search.truncated { return "10,000+ matches" }
+        if let index = search.ranges.firstIndex(of: textView.selectedRange()) { return "\(index + 1) of \(search.ranges.count)" }
+        return "\(search.ranges.count) matches"
     }
 
-    private func rebuildMatches(in textView: NSTextView, query: String) {
-        matches.removeAll()
-        activeIndex = nil
-
-        guard !query.isEmpty else { return }
-
-        let source = textView.string as NSString
-        var position = 0
-
-        while position < source.length {
-            let searchRange = NSRange(
-                location: position,
-                length: source.length - position
-            )
-
-            let found = source.range(
-                of: query,
-                options: [.caseInsensitive],
-                range: searchRange
-            )
-
-            guard found.location != NSNotFound, found.length > 0 else {
-                break
-            }
-
-            matches.append(found)
-            position = NSMaxRange(found)
-        }
+    private func rebuild(_ text: String, query: String, caseSensitive: Bool, wholeWord: Bool) {
+        snapshot = text; previousQuery = query; previousCase = caseSensitive; previousWord = wholeWord
+        search = EditorSearch(text, query: query, caseSensitive: caseSensitive, wholeWord: wholeWord)
     }
 
-    private func navigateNext(in textView: NSTextView) {
-        guard !matches.isEmpty else { return }
-        let index = activeIndex.map { ($0 + 1) % matches.count } ?? 0
-        navigate(to: index, in: textView)
-    }
-
-    private func navigatePrevious(in textView: NSTextView) {
-        guard !matches.isEmpty else { return }
-        let index = activeIndex.map {
-            ($0 - 1 + matches.count) % matches.count
-        } ?? (matches.count - 1)
-
-        navigate(to: index, in: textView)
-    }
-
-    private func navigate(to index: Int, in textView: NSTextView) {
-        guard matches.indices.contains(index) else { return }
-
-        activeIndex = index
-        let range = matches[index]
-
+    private func navigate(_ index: Int, in textView: NSTextView) {
+        guard search.ranges.indices.contains(index) else { return }
+        let range = search.ranges[index]
         textView.setSelectedRange(range)
         textView.scrollRangeToVisible(range)
-
-        startLineFlash(for: range, in: textView)
-        render(in: textView)
-    }
-
-    private func replaceCurrent(
-        in textView: NSTextView,
-        replacement: String
-    ) {
-        guard
-            let index = activeIndex,
-            matches.indices.contains(index)
-        else {
-            navigateNext(in: textView)
-            return
-        }
-
-        textView.insertText(
-            replacement,
-            replacementRange: matches[index]
-        )
-
-        previousText = nil
-    }
-
-    private func replaceEverything(
-        in textView: NSTextView,
-        replacement: String
-    ) {
-        guard !matches.isEmpty else { return }
-
-        let source = textView.string as NSString
-        let updated = NSMutableString(string: source)
-
-        for range in matches.reversed() {
-            updated.replaceCharacters(in: range, with: replacement)
-        }
-
-        textView.insertText(
-            updated as String,
-            replacementRange: NSRange(location: 0, length: source.length)
-        )
-
-        previousText = nil
-    }
-
-    private func startLineFlash(
-        for match: NSRange,
-        in textView: NSTextView
-    ) {
-        flashTextView = textView
-
-        let source = textView.string as NSString
-        flashRange = source.lineRange(for: match)
-        flashAlpha = 0.24
-        flashGeneration += 1
-
-        let generation = flashGeneration
-        let alphaSteps: [CGFloat] = [0.18, 0.12, 0.06, 0]
-
-        for (index, alpha) in alphaSteps.enumerated() {
-            DispatchQueue.main.asyncAfter(
-                deadline: .now() + Double(index + 1) * 0.18
-            ) { [weak self, weak textView] in
-                guard
-                    let self,
-                    let textView,
-                    self.flashGeneration == generation
-                else { return }
-
-                self.flashAlpha = alpha
-
-                if alpha == 0 {
-                    self.flashRange = nil
-                }
-
-                self.render(in: textView)
-            }
-        }
     }
 
     func render(in textView: NSTextView) {
-        guard
-            let layoutManager = textView.layoutManager,
-            textView.layoutManager != nil
-        else { return }
-
-        let source = textView.string as NSString
-        let fullRange = NSRange(location: 0, length: source.length)
-
-        guard fullRange.length > 0 else { return }
-
-        layoutManager.removeTemporaryAttribute(
-            .backgroundColor,
-            forCharacterRange: fullRange
-        )
-
-        if let flashRange,
-           flashAlpha > 0,
-           NSMaxRange(flashRange) <= source.length {
-            layoutManager.addTemporaryAttribute(
-                .backgroundColor,
-                value: NSColor.controlAccentColor.withAlphaComponent(flashAlpha),
-                forCharacterRange: flashRange
-            )
+        let length = (textView.string as NSString).length
+        guard let layout = textView.layoutManager else { return }
+        if painted, length > 0 {
+            layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange: NSRange(location: 0, length: length))
         }
-
-        for (index, match) in matches.enumerated()
-        where NSMaxRange(match) <= source.length {
-            let color = index == activeIndex
-                ? NSColor.controlAccentColor.withAlphaComponent(0.42)
-                : NSColor.systemYellow.withAlphaComponent(0.28)
-
-            layoutManager.addTemporaryAttribute(
-                .backgroundColor,
-                value: color,
-                forCharacterRange: match
-            )
+        painted = false
+        guard snapshot == textView.string else { textView.needsDisplay = true; return }
+        let selection = textView.selectedRange()
+        for match in search.ranges where NSMaxRange(match) <= length {
+            layout.addTemporaryAttribute(.backgroundColor,
+                value: match == selection ? NSColor.controlAccentColor.withAlphaComponent(0.42) : NSColor.systemYellow.withAlphaComponent(0.28),
+                forCharacterRange: match)
+            painted = true
         }
-
         textView.needsDisplay = true
     }
 
     private func clear(in textView: NSTextView) {
-        let source = textView.string as NSString
-        let range = NSRange(location: 0, length: source.length)
-
-        if range.length > 0 {
-            textView.layoutManager?.removeTemporaryAttribute(
-                .backgroundColor,
-                forCharacterRange: range
-            )
-        }
-
-        matches.removeAll()
-        activeIndex = nil
-        previousQuery = nil
-        previousText = nil
-
-        flashGeneration += 1
-        flashRange = nil
-        flashAlpha = 0
-
-        textView.needsDisplay = true
+        search = EditorSearch("", query: "")
+        snapshot = nil; previousQuery = nil
+        render(in: textView)
     }
 }

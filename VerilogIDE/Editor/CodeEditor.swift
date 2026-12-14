@@ -137,6 +137,9 @@ struct CodeEditor: NSViewRepresentable {
     var onCursor: ((Int, Int) -> Void)? = nil
     var projectSymbols: (() -> [HDLModuleDefinition])? = nil
     var onDefinition: ((String) -> Void)? = nil
+    var findCaseSensitive = false
+    var findWholeWord = false
+    var onFindStatus: ((String) -> Void)? = nil
 
     let font: NSFont
 
@@ -279,7 +282,10 @@ struct CodeEditor: NSViewRepresentable {
             }
         }
         context.coordinator.gutter?.needsDisplay = true
-        if !isActive { return }
+        if !isActive {
+            context.coordinator.cancelFindUpdate()
+            return
+        }
 
         context.coordinator.scheduleFindUpdate(
             in: tv,
@@ -432,35 +438,37 @@ struct CodeEditor: NSViewRepresentable {
             self.parent = parent
         }
 
+        func cancelFindUpdate() {
+            findUpdateWork?.cancel()
+            findUpdateWork = nil
+            findEngine.discardCommands(next: parent.nextRevision, previous: parent.previousRevision,
+                                       replace: parent.replaceRevision, replaceAll: parent.replaceAllRevision)
+        }
+
         func scheduleFindUpdate(
-            in textView: NSTextView,
-            isPresented: Bool,
-            query: String,
-            replacement: String,
-            next: Int,
-            previous: Int,
-            replace: Int,
-            replaceAll: Int
+            in textView: NSTextView, isPresented: Bool, query: String, replacement: String,
+            next: Int, previous: Int, replace: Int, replaceAll: Int
         ) {
             findUpdateWork?.cancel()
-
+            let source = textView.string
+            let caseSensitive = parent.findCaseSensitive, wholeWord = parent.findWholeWord
             let work = DispatchWorkItem { [weak self, weak textView] in
-                guard let self, let textView else { return }
-
-                self.findEngine.update(
-                    textView: textView,
-                    isPresented: isPresented,
-                    query: query,
-                    replacement: replacement,
-                    next: next,
-                    previous: previous,
-                    replace: replace,
-                    replaceAll: replaceAll
-                )
-
+                guard let self, let textView, self.parent.isActive,
+                      self.scroll?.documentView === textView, textView.window != nil,
+                      self.parent.findPresented == isPresented,
+                      self.parent.findQuery == query, self.parent.replacement == replacement,
+                      self.parent.findCaseSensitive == caseSensitive, self.parent.findWholeWord == wholeWord,
+                      self.parent.nextRevision == next, self.parent.previousRevision == previous,
+                      self.parent.replaceRevision == replace, self.parent.replaceAllRevision == replaceAll else { return }
+                if source != textView.string {
+                    self.findEngine.discardCommands(next: next, previous: previous, replace: replace, replaceAll: replaceAll)
+                }
+                let status = self.findEngine.update(textView: textView, isPresented: isPresented, query: query,
+                    replacement: replacement, next: next, previous: previous, replace: replace, replaceAll: replaceAll,
+                    caseSensitive: caseSensitive, wholeWord: wholeWord)
                 self.findUpdateWork = nil
+                self.parent.onFindStatus?(status)
             }
-
             findUpdateWork = work
             DispatchQueue.main.async(execute: work)
         }
@@ -597,7 +605,7 @@ struct CodeEditor: NSViewRepresentable {
                 }
 
                 // Cmd+G / Cmd+Shift+G navigate search results.
-                if command && !option && event.keyCode == 5 {
+                if self.parent.findPresented && command && !option && event.keyCode == 5 {
                     if shift {
                         DispatchQueue.main.async {
                             self.parent.previousRevision += 1

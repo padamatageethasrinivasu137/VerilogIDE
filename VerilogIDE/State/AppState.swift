@@ -64,6 +64,7 @@ final class AppState: ObservableObject {
     @Published var pinDB: PinDatabase?
     @Published var toolInfos: [ToolInfo] = []
     @Published var searchResults: [SearchHit] = []
+    private var projectSearchGeneration = UUID()
 
     let terminals = TerminalManager()
     let simulation = SimulationManager()
@@ -282,6 +283,7 @@ final class AppState: ObservableObject {
     }
 
     func refreshProject() {
+        invalidateProjectSearch()
         // Legacy FPGA data stays on disk, but is not loaded or activated in v1.
         fpgaConfig = nil
         pinDB = nil
@@ -1222,8 +1224,27 @@ final class AppState: ObservableObject {
     func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
 
     // MARK: Search
+    func invalidateProjectSearch() {
+        projectSearchGeneration = UUID()
+        searchResults = []
+    }
+
+    func promptGoToLine() {
+        guard let tab = activeTab else { return }
+        sheet = .prompt(PromptRequest(title: "Go to Line", message: "Enter a line number in the current document.", initial: String(tab.cursorLine), confirmTitle: "Go") { [weak self, weak tab] value in
+            guard let self, let tab, self.activeTabID == tab.id else { return }
+            guard let line = Int(value.trimmingCharacters(in: .whitespacesAndNewlines)), line > 0,
+                  line <= EditorLineMap(tab.text).starts.count else {
+                self.statusText = "Invalid line number"; return
+            }
+            self.openFile(tab.url, line: line)
+        })
+    }
+
     func searchProject(_ q: String) {
+        invalidateProjectSearch()
         guard !q.isEmpty, let root = activeProjectRoot else { searchResults = []; return }
+        let generation = projectSearchGeneration
         Task {
             let hits: [SearchHit] = await Task.detached {
                 var out: [SearchHit] = []
@@ -1239,13 +1260,15 @@ final class AppState: ObservableObject {
                 }
                 return out
             }.value
+            guard projectSearchGeneration == generation, activeProjectRoot == root else { return }
             searchResults = hits
         }
     }
 
     // MARK: Command palette
     var paletteCommands: [PaletteCommand] {
-        [PaletteCommand(title: "Run Simulation", shortcut: "⌘R") { self.runSimulation() },
+        [PaletteCommand(title: "Go to Line…", shortcut: "") { self.promptGoToLine() },
+         PaletteCommand(title: "Run Simulation", shortcut: "⌘R") { self.runSimulation() },
          PaletteCommand(title: "Stop Process", shortcut: "⌘.") { self.stopProcess() },
          PaletteCommand(title: "Open Waveform", shortcut: "⇧⌘W") { self.openWaveform() },
          PaletteCommand(title: "Clean Simulation Files", shortcut: "") { self.cleanProjectArtifacts() },

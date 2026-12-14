@@ -500,6 +500,9 @@ struct EditorPane: View {
     @State private var findMode: EditorFindReplaceMode = .find
     @State private var findQuery = ""
     @State private var replacement = ""
+    @State private var findCaseSensitive = false
+    @State private var findWholeWord = false
+    @State private var matchStatus = ""
 
     @State private var nextRevision = 0
     @State private var previousRevision = 0
@@ -517,7 +520,10 @@ struct EditorPane: View {
                     nextRevision: $nextRevision,
                     previousRevision: $previousRevision,
                     replaceRevision: $replaceRevision,
-                    replaceAllRevision: $replaceAllRevision
+                    replaceAllRevision: $replaceAllRevision,
+                    caseSensitive: $findCaseSensitive,
+                    wholeWord: $findWholeWord,
+                    matchStatus: matchStatus
                 )
             }
 
@@ -542,6 +548,9 @@ struct EditorPane: View {
                 },
                 projectSymbols: { app.editorModuleDefinitions(for: tab.url) },
                 onDefinition: { app.goToEditorModule($0, from: tab) },
+                findCaseSensitive: findCaseSensitive,
+                findWholeWord: findWholeWord,
+                onFindStatus: { if matchStatus != $0 { matchStatus = $0 } },
                 font: NSFont.monospacedSystemFont(
                     ofSize: fontSize,
                     weight: .regular
@@ -998,6 +1007,7 @@ struct SearchPanel: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 TextField("Find in files", text: $query).textFieldStyle(.roundedBorder).onSubmit { app.searchProject(query) }
+                    .onChange(of: query) { _, _ in app.invalidateProjectSearch() }
                 Button("Find") { app.searchProject(query) }.controlSize(.small)
             }.padding(.horizontal, 10).frame(height: 32).background(.bar)
             Divider()

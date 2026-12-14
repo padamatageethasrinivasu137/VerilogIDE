@@ -136,3 +136,5 @@ ED-14 owner reports bracket editing works; native CI run 49235329749 completed s
 - [ ] ED-16 Native Ctrl+Space lexical identifier/project module completion and F12/Cmd+Option+G unique module navigation; bounded project scan overlays open buffers. No full semantic parser; native acceptance pending.
 
 ED-16 added lexical ANSI/simple non-ANSI port lists and contextual named-port completion for uniquely resolved simple/parameterized module instances. Native completion popup acceptance pending.
+
+ED-15/16 focused Linux Swift 6.2.1 probe compiled exact final core/dependency blobs with strict concurrency and warnings as errors: 36 assertions, zero failures. Native CI/UI verification pending; phase gates unchanged.

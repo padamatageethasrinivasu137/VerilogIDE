@@ -813,86 +813,73 @@ final class AppState: ObservableObject {
         diagnosticHighlight = JumpRequest(url: url, line: d.line)
     }
 
-    /// Cleans generated simulation outputs only. FPGA outputs and user files outside
-    /// the configured waveform directory are not included in this operation.
+    /// One reviewed cleanup path for toolbar, menu and command palette.
     func cleanProjectArtifacts() {
-        guard !isBusy else { showError("Clean unavailable", "Stop the current simulation before cleaning."); return }
+        guard !isBusy, !isOpeningWaveform else {
+            showError("Clean unavailable", "Stop the current simulation and finish opening the waveform before cleaning.")
+            return
+        }
         guard let root = activeSimulationProjectRoot?.standardizedFileURL else {
             statusText = "No project is open"
             return
         }
-
-        let fm = FileManager.default
-        let options = simulationOptions()
-        let outputDirectory = options.waveformDir.hasPrefix("/")
-            ? URL(fileURLWithPath: options.waveformDir).standardizedFileURL
-            : root.appendingPathComponent(options.waveformDir).standardizedFileURL
-        let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path
-        let outputPath = outputDirectory.resolvingSymlinksInPath().standardizedFileURL.path
-        guard outputPath.hasPrefix(rootPath + "/") else {
-            showError("Clean unavailable", "The configured waveform directory must be a subfolder of the HDL project. No files were removed.")
-            return
-        }
-
-        var removed = 0
-        let simulationBuild = root.appendingPathComponent("build/sim", isDirectory: true)
-        let buildPath = simulationBuild.resolvingSymlinksInPath().standardizedFileURL.path
-        guard buildPath.hasPrefix(rootPath + "/") else {
-            showError("Clean unavailable", "The simulation build directory resolves outside the project. No files were removed.")
-            return
-        }
-
-        if fm.fileExists(atPath: simulationBuild.path) {
-            do {
-                try fm.removeItem(at: simulationBuild)
-                removed += 1
-            } catch {
-                showError("Clean failed", "Could not remove generated simulation build files: \(error.localizedDescription)")
+        let configured = simulationOptions().waveformDir
+        let output = configured.hasPrefix("/") ? URL(fileURLWithPath: configured) : root.appendingPathComponent(configured)
+        do {
+            let preview = try SimulationCleanup.preview(root: root, waveformDirectory: output, protecting: tabs.map(\.url))
+            guard !preview.candidates.isEmpty else {
+                statusText = "No recognized simulation artifacts to clean"
+                showError("Nothing to clean", "No recognized generated files or empty output folders were found in this project. Unknown files, custom configurations and open documents are preserved.")
                 return
             }
-        }
 
-        if fm.fileExists(atPath: outputDirectory.path),
-           let enumerator = fm.enumerator(
-                at: outputDirectory,
-                includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
-           ) {
-            do {
-                for case let file as URL in enumerator {
-                    let values = try? file.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-                    if values?.isSymbolicLink == true {
-                        enumerator.skipDescendants()
-                        continue
-                    }
-                    if values?.isDirectory == true { continue }
-                    let ext = file.pathExtension.lowercased()
-                    if ext == "vcd" || ext == "gtkw" {
-                        try fm.removeItem(at: file)
-                        removed += 1
-                    }
-                }
-            } catch {
-                showError("Clean failed", "Could not remove generated waveform files: \(error.localizedDescription)")
-                refreshTrees()
+            // A scrollable, selectable list includes every proposed path.
+            // Cancel is the default action; deletion requires explicit approval.
+            let prompt = NSAlert()
+            prompt.alertStyle = .warning
+            prompt.messageText = "Clean simulation files?"
+            prompt.informativeText = "\(preview.root.path)\n\nReview all \(preview.candidates.count) items below. Legacy artifacts are recognized by content, not proven ownership. Cleaning permanently removes only these items. Custom scripts, unrecognized files, open documents and source folders are preserved. Close any external process using these files first."
+            prompt.addButton(withTitle: "Cancel")
+            prompt.addButton(withTitle: "Clean \(preview.candidates.count) Items")
+            let list = NSTextView.scrollableTextView()
+            list.frame = NSRect(x: 0, y: 0, width: 560, height: 200)
+            list.hasVerticalScroller = true
+            if let view = list.documentView as? NSTextView {
+                view.isEditable = false
+                view.isSelectable = true
+                view.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+                view.string = preview.candidates.map { "\($0.relativePath)\n    \($0.reason)" }.joined(separator: "\n")
+            }
+            prompt.accessoryView = list
+            guard prompt.runModal() == .alertSecondButtonReturn else { return }
+
+            // Modal event loops may allow workspace state to change. Never
+            // execute the preview against a different active project/run.
+            guard !isBusy, !isOpeningWaveform,
+                  activeSimulationProjectRoot?.resolvingSymlinksInPath().standardizedFileURL.path == preview.root.path,
+                  simulationOptions().waveformDir == configured else {
+                showError("Clean cancelled", "The project or simulation settings changed. Open Clean again.")
                 return
             }
-        }
-
-        if let lastVCDURL = lastVCD?.url.standardizedFileURL {
-            let lastPath = lastVCDURL.path
-            let inWaveformDirectory = lastPath == outputPath || lastPath.hasPrefix(outputPath + "/")
-            let inSimulationBuild = lastPath == buildPath || lastPath.hasPrefix(buildPath + "/")
-            if inWaveformDirectory || inSimulationBuild {
+            let result = SimulationCleanup.execute(preview, protecting: tabs.map(\.url))
+            if let last = lastVCD?.url.resolvingSymlinksInPath().standardizedFileURL.path,
+               result.removed.contains(where: { preview.root.appendingPathComponent($0).path == last }) {
                 lastVCD = nil
                 selectedSignals.removeAll()
                 signalOrder.removeAll()
             }
+            statusText = "Cleaned \(result.removed.count) item(s); skipped \(result.skipped.count)"
+            log(.sim, LogLine(statusText, .info))
+            for path in result.skipped {
+                log(.sim, LogLine("Clean preserved changed, open, inaccessible or nonempty item: \(path)", .info))
+            }
+            refreshTrees()
+            if !result.skipped.isEmpty {
+                showError("Clean partially completed", "\(result.removed.count) removed; \(result.skipped.count) preserved because they changed or could not be removed. See Simulation for the paths.")
+            }
+        } catch {
+            showError("Clean unavailable", error.localizedDescription)
         }
-        clearLog(.sim)
-        diagnostics.removeAll { $0.source == "iverilog" }
-        statusText = "Cleaned \(removed) generated simulation item(s)"
-        refreshTrees()
     }
 
     func moveSignal(from source: IndexSet, to destination: Int, in ordered: [VCDVariable]) {

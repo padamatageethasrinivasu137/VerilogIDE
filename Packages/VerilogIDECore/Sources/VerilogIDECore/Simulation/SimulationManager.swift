@@ -272,7 +272,8 @@ public final class SimulationManager: @unchecked Sendable {
                 onLog(LogLine("Waveform: \(v.path) (\(info!.variables.count) signals, \(info!.bytes) bytes)", .success))
             } catch { problem = error.localizedDescription; onLog(LogLine(problem!, .error)) }
         }
-        Self.prune(buildRoot: plan.buildDir.deletingLastPathComponent(), keep: 5)
+        // Retention is explicit via the reviewed cleanup service. Do not
+        // recursively prune unverified directories in a user's workspace.
         let dur = Date().timeIntervalSince(start)
         onLog(LogLine("Simulation finished in \(String(format: "%.2f", dur)) s", .success))
         return SimulationOutcome(success: true, compileExitCode: 0, runExitCode: run.exitCode, timedOut: false, cancelled: false,
@@ -280,10 +281,5 @@ public final class SimulationManager: @unchecked Sendable {
                                  summary: "Simulation finished")
     }
 
-    static func prune(buildRoot: URL, keep: Int) {
-        guard let items = try? FileManager.default.contentsOfDirectory(at: buildRoot, includingPropertiesForKeys: nil) else { return }
-        for old in items.sorted(by: { $0.lastPathComponent > $1.lastPathComponent }).dropFirst(keep) {
-            try? FileManager.default.removeItem(at: old)
-        }
-    }
+
 }

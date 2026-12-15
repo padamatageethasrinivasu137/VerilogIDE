@@ -122,6 +122,11 @@ final class EditorFindReplaceEngine {
     private var replaceAllRevision = 0
     private var painted = false
 
+    // The coordinator can be constructed in a synchronous nonisolated context.
+    // Initial state is Sendable value data only; all search and AppKit operations
+    // remain main-actor isolated.
+    nonisolated init() {}
+
     func discardCommands(next: Int, previous: Int, replace: Int, replaceAll: Int) {
         nextRevision = next; previousRevision = previous
         replaceRevision = replace; replaceAllRevision = replaceAll

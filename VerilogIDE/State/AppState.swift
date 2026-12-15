@@ -463,6 +463,9 @@ final class AppState: ObservableObject {
 
     // MARK: Tabs
     func openFile(_ url: URL, line: Int? = nil, focusEditor: Bool = true) {
+        // Opening a source while typing in the shell must not request
+        // editor focus. Explicit navigation to a location still targets it.
+        let focusEditor = focusEditor && (line != nil || !terminals.hasFocusedSession)
         let u = url.standardizedFileURL
         if let t = tabs.first(where: { $0.url.standardizedFileURL == u }) { activate(t, focusEditor: focusEditor) }
         else {

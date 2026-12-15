@@ -77,7 +77,7 @@ Scripts/verify_samples.sh
 
 The sample verification script requires both `iverilog` and `vvp` (on macOS,
 install with `brew install icarus-verilog`). See `INTEGRATION_NOTES.md` for the
-keyboard reference, integration details, terminal-emulator limitation, and
+keyboard reference, integration details, terminal integration, and
 verification status.
 
 ## Apply an update to an existing checkout
@@ -97,7 +97,7 @@ settings before distributing outside local development.
 
 ### Native terminal dependency
 
-The terminal uses [SwiftTerm v1.10.1](https://github.com/migueldeicaza/SwiftTerm/tree/5c83a9d214e7354697624c11deb4e488bdcfabad), pinned by commit in the Xcode project. Xcode resolves the package on the first build (network required once; cache reused afterwards). Its MIT license is bundled in the application. The IDE owns PTY launch, ordered I/O and close lifecycle; full-screen programs and terminal behavior still need the P03 Mac acceptance checks. Remote escape sequences are not permitted to write the host clipboard; user-initiated copy/paste remains available.
+The terminal uses [SwiftTerm v1.10.1](https://github.com/migueldeicaza/SwiftTerm/tree/5c83a9d214e7354697624c11deb4e488bdcfabad), pinned by commit in the Xcode project. Xcode resolves the package on the first build (network required once; cache reused afterwards). Its MIT license is bundled in the application. The IDE owns PTY launch, ordered I/O and close lifecycle; the native regression exercises full-screen programs and interactive input. See [the regression instructions](INTEGRATION_NOTES.md#native-verification). Remote escape sequences are not permitted to write the host clipboard; user-initiated copy/paste remains available.
 
 ### Reviewing Clean
 
@@ -106,3 +106,12 @@ path in the confirmation list. Clean permanently removes approved entries.
 Legacy Icarus output can belong to another tool. Cancel if any item should be
 kept. Open files, links, custom settings and unrecognized entries are protected.
 Automatic run pruning remains disabled pending manifest-based ownership.
+
+### Integrated terminal
+
+Use ⌘T for a new tab and the two split buttons to arrange up to four panes
+side by side or above one another. The latest split direction applies to
+the whole tab. Drag the dividers to resize. Settings → Terminal changes the
+font and size. With a terminal focused, ⌘F searches a read-only snapshot of
+its scrollback. Reopen Find to include newer output. ⌘K clears the selected
+pane outside full-screen programs. ⌘W closes the focused pane.

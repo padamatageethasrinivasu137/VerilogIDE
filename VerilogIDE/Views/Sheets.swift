@@ -360,6 +360,8 @@ struct SettingsView: View {
     @AppStorage("waveformDir") private var waveformDir = "simulation"
     @AppStorage("editorFontName") private var fontName = ""
     @AppStorage("editorFontSize") private var fontSize = 13.0
+    @AppStorage("terminalFontName") private var terminalFont = ""
+    @AppStorage("terminalFontSize") private var terminalSize = 13.0
     @AppStorage("editorWrapLines") private var wrapLines = true
     @AppStorage("theme") private var theme = "system"
     @AppStorage("autoSaveBeforeRun") private var autoSave = true
@@ -384,6 +386,15 @@ struct SettingsView: View {
                 Stepper("Font size: \(Int(fontSize)) pt", value: $fontSize, in: 9...28)
                 Toggle("Wrap editor lines", isOn: $wrapLines)
             }.tabItem { Label("Editor", systemImage: "textformat") }
+            Form {
+                Picker("Monospaced font", selection: $terminalFont) {
+                    Text("System").tag("")
+                    ForEach(NSFontManager.shared.availableFontNames(with: .fixedPitchFontMask) ?? [], id: \.self) {
+                        Text($0).tag($0)
+                    }
+                }
+                Stepper("Font size: \(Int(terminalSize)) pt", value: $terminalSize, in: 9...28)
+            }.tabItem { Label("Terminal", systemImage: "terminal") }
             Form {
                 TextField("iverilog path", text: $iv); TextField("vvp path", text: $vvp); TextField("GTKWave path", text: $gtk)
                 Button("Detect Tools") { app.detectTools() }

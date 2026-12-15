@@ -2,7 +2,7 @@
 
 **Established:** 2026-12-13  
 **Source baseline:** [840a338](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe) (owner's integrated Mac source).  
-**Status:** CLEAN-06 native regression corrected. Resume P03 on the Mac while earlier acceptance gates remain open. Legacy cleanup always requires individual path review. Keep automatic pruning disabled until CLEAN-01 proves ownership.
+**Status:** CLEAN-06 native regression corrected. P03 native regression implemented on the Mac while earlier acceptance gates remain open. Legacy cleanup always requires individual path review. Keep automatic pruning disabled until CLEAN-01 proves ownership.
 **Authority:** Owner's scope and approved dark workspace reference supplied 2026-12-13. This document governs development; [checklist.md](checklist.md) is the acceptance ledger, [problems.md](problems.md) the defect register, and [report.md](report.md) the session log.
 
 ## 1. Product and non-goals
@@ -77,7 +77,7 @@ P01: Make safe file and folder creation (including arbitrary text files), open, 
 
 P02: Consolidate live PlainTextEditor/CodeEditor and duplicate find engine. Preserve existing shortcuts. Implement native line numbers, highlighting, bracket matching, indentation, comment and line operations, keyword/module completion, find/replace, go-to-line, diagnostic/search jumps, correct Unicode/CRLF line mapping, text selection/clipboard/undo, per-tab selection/scroll/undo, wrapping settings and live status. Ensure editing is synchronous at save/run boundary, avoid stale deferred updates; profile large files.
 
-P03: Select vetted emulator after small integration spike; preserve session tab/split UI. Use real configured login shell and cwd, nonblocking ordered writes, UTF-8/wide/combining characters, ANSI 16/256/truecolor, alternate screen, cursor/scroll regions, bracketed paste, resize/SIGWINCH, interrupt, child reaping and robust exit. Support native mouse/keyboard, selection, clipboard, find, scrollback, clear and focus. File selection must not steal terminal focus or spawn terminals. Test zsh, Python, vim/nano/top (where installed), shell pipelines, high-volume output and split isolation.
+P03: Keep pinned SwiftTerm, one persistent native view per session and one split direction per tab. Use a read-only snapshot for terminal search and await owned child reaping on quit. Use real configured login shell and cwd, nonblocking ordered writes, UTF-8/wide/combining characters, ANSI 16/256/truecolor, alternate screen, cursor/scroll regions, bracketed paste, resize/SIGWINCH, interrupt, child reaping and robust exit. Support native mouse/keyboard, selection, clipboard, find, scrollback, clear and focus. File selection must not steal terminal focus or spawn terminals. Test zsh, Python, vim/nano/top (where installed), shell pipelines, high-volume output and split isolation.
 
 P04: Retain Icarus compiler/runtime, testbench detector and dependency index as helpers. Add project-scoped settings, explicit sources/order/top overrides, include paths/defines and properly tokenized compiler flags. Abort on save errors, capture run-specific output/diagnostics, make Stop and timeout deterministic and distinguish process error from testbench assertion outcomes. Isolate per-run outputs, preserve testbench text, handle dumpfile/dumpvars/wrapper and missing/invalid VCD. Show current vs previous result distinctly; signal inspection, ordering, GTKWave launch and missing-tool guidance; no auto-install without consent.
 

@@ -45,14 +45,14 @@ Baseline: 840a338, 2026-12-13. P00–P02 acceptance pending. P03 in progress. ID
 - [ ] P02-GATE Actual editor UI verification + regression tests, including prior blank-editor failure.
 
 ## P03 — native terminal
-- [ ] TERM-01 SwiftTerm v1.10.1 (5c83a9d) selected and pinned; MIT license bundled, dependency build pending.
-- [ ] TERM-02 Real configured login shell, project/file cwd, stable session identity, useful launch/exit errors.
-- [ ] TERM-03 Replaced incomplete screen parser with native SwiftTerm view; actual macOS acceptance pending. ANSI 16/256/truecolor, cursor/erase/scroll regions, alternate screen and appropriate TERM advertisement.
-- [ ] TERM-04 UTF-8 split chunks, combining/wide characters, bracketed paste, ordered partial writes and output bounds.
+- [x] TERM-01 SwiftTerm v1.10.1 (5c83a9d) pinned, built and bundled license compared. Session 035.
+- [x] TERM-02 Configured login shell, cwd, session identity, launch and exit errors verified in session 035.
+- [x] TERM-03 Session 035 verified ANSI 16/256/truecolor, cursor, erase, scroll region, alternate screen and interactive programs with xterm-256color.
+- [x] TERM-04 Session 035 verified split UTF-8, combining/wide cells, bracketed paste, ordered writes larger than PTY capacity and bounded history.
 - [ ] TERM-05 Owned child monitor, ordered DispatchIO and guarded close implemented; lifecycle regression and runtime checks pending. Resize/SIGWINCH, Ctrl-C/Ctrl-D, job control, cleanup/reap on close/quit; no duplicate termination (P0).
 - [ ] TERM-06 Native selection/copy/paste, find, scrollback and clear; preserve scroll while reading historical output.
 - [ ] TERM-07 Multiple tabs/split panes, focused-session routing, shortcuts and independent working directories.
-- [ ] TERM-08 Verify zsh, Python REPL, git and available vim/nano/top; interactive TUI and high-volume output on macOS.
+- [x] TERM-08 Session 035 exercised zsh, Python REPL, Git, Vim, system nano (Pico), top, pipelines and high-volume output on macOS.
 - [ ] P03-GATE PTY/emulation regression tests and real Mac terminal acceptance.
 
 ## P04 — simulation and waveforms
@@ -159,3 +159,5 @@ ED-21 exact core blob 57a1b9a4e2b544d36b1cd20438107a54e19e913d verified against 
 - [ ] CLEAN-06 Owner 8085 project cleanup hotfix (P05 brought forward): recognizable Icarus executables, IDE zoom/save files, reviewed Icarus waveforms, marked scripts, known generated build files, empty nested output folders; full confirmation preview, open-document protection, no recursive deletion, descriptor-relative no-follow path traversal, identity revalidation and partial results. Disabled unsafe automatic directory retention. 32 focused Linux checks passed; native CI and owner review pending. Complete manifest/retention, external-run coordination and P05 acceptance remain open.
 
 CLEAN-06 session 034 reproduced the native regression and passed both cleanup tests with real Icarus on temporary files. Debug build verified. Confirmation UI, external-run coordination, owner acceptance and CLEAN-01 remain open.
+
+TERM-05/06/07/09 session 035 implemented and exercised the native host with 57 passing checks. Both build configurations passed without Swift warnings. Actual app quit, physical clipboard, divider dragging, menu dispatch, selection during live output and owner acceptance remain open. No phase gate closed.

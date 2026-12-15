@@ -24,9 +24,8 @@ programming.
 - `Return` renames the selected sidebar item. `Command-Delete` asks to move the
   selected item to macOS Trash. `Command-Option-Delete` asks for permanent
   deletion. Both deletion paths explain the effect on unsaved open tabs.
-- The embedded shell remains a real `zsh` login shell in a PTY. This pass adds
-  terminal-style word navigation/deletion, line navigation, scrollback navigation,
-  and tab/split navigation shortcuts.
+- The integrated terminal runs the macOS account login shell in a PTY.
+  Each tab retains a selected pane. Splitting sets the direction for that tab.
 - Simulation indexes the nearest HDL project containing source and testbench
   folders rather than treating a workspace of sample projects as one design.
   This avoids duplicate module/testbench candidates from sibling samples.
@@ -59,13 +58,15 @@ programming.
 | Shortcut | Action |
 |---|---|
 | `Command-T` | New terminal tab |
-| `Command-D` | Split terminal |
+| `Command-D` | Split side by side |
+| `Command-Option-D` | Split above and below if available to the app (also accessible through the toolbar) |
+| `Command-F` | Search a snapshot of the focused pane |
 | `Command-Shift-D` | Close focused split pane |
 | `Command-Shift-[` / `Command-Shift-]` | Previous / next terminal tab |
 | `Command-K` | Clear terminal view and ask shell to repaint |
 | `Command-C` | Copy selected terminal text |
 | `Control-C` | Send interrupt to the running foreground process |
-| `Command-Shift-C` | Copy all terminal output |
+| `Command-Shift-C` | Copy the selected pane’s scrollback |
 | `Command-Left` / `Command-Right` | Beginning / end of command line |
 | `Option-Left` / `Option-Right` | Move by word (Meta-b / Meta-f) |
 | `Option-Delete` | Delete previous word |
@@ -73,28 +74,23 @@ programming.
 | `Command-Up` / `Command-Down` | Scroll to start / end of terminal output |
 | `Control-A` through `Control-Z` | Send the corresponding control character |
 
-## Terminal implementation limit
+## Terminal integration
 
-The terminal uses a real PTY-backed `zsh`, but its in-app transcript is drawn by
-an intentionally small ANSI screen model. It handles common line-oriented shell
-cursor/erase sequences and bracketed paste; it is **not** a complete VT100/xterm
-emulator. Full-screen terminal applications (for example `vim`, `top`, `less`),
-alternate-screen mode, and full ANSI color/style handling are not supported.
-Therefore this update improves macOS-like interaction and shortcuts but does not
-claim feature parity with Terminal.app. Full parity requires replacing the
-custom screen model with a maintained VT emulator and validating it on macOS.
+SwiftTerm renders a persistent AppKit view per shell. The IDE owns forkpty,
+bounded DispatchIO reads, ordered writes, resizing and child reaping. The
+terminal settings tab selects a fixed-pitch font and 9–28 pt size. Open
+Terminal Here starts a new shell. Selecting files leaves existing shells
+in their current directories. Closing a terminal hangs up the PTY and signals
+only its owned shell. Intentionally detached jobs may outlive that shell.
 
-## Verification performed in this environment
+## Native verification
 
-- All Swift source files passed `swiftc -parse`.
-- The `VerilogIDECore` package built and all 11 unit tests passed on Linux using a
-  temporary `CryptoKit` API shim. The tests do not exercise SHA-256 behavior; the
-  shim is not included in the delivered project.
-- All shell scripts passed `bash -n`.
-- `Scripts/verify_samples.sh` is prepared to test the bundled Icarus examples,
-  but could not be executed here because `iverilog` and `vvp` are not installed.
-- A native macOS/Xcode app build, SwiftUI runtime focus behavior, and actual
-  Icarus/GTKWave process execution still need to be verified on a Mac.
+After the Debug build, run `Scripts/verify_terminal.sh` in a logged-in macOS
+desktop session with a zsh account, Python 3, Git, Vim, nano or Pico and top.
+The probe compiles the application sources with its own entry point against
+the Debug package objects, opens a temporary test window and uses disposable
+working directories. It does not install or replace the application.
+See report.md for results, coverage limits and remaining owner checks.
 
 ## Install
 

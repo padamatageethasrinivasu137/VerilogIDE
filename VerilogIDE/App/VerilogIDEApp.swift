@@ -8,6 +8,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let appState else { return .terminateNow }
         guard appState.confirmClosing(appState.tabs, title: "Quit VerilogIDE?") else { return .terminateCancel }
         guard appState.finishDocumentRecoveryForQuit() else { return .terminateCancel }
+        if appState.terminals.needsShutdown {
+            appState.terminals.shutdown { sender.reply(toApplicationShouldTerminate: true) }
+            return .terminateLater
+        }
         appState.terminals.closeAll()
         return .terminateNow
     }
@@ -108,36 +112,7 @@ struct VerilogIDEApp: App {
                 Divider()
                 Button("Toolchain Manager…") { app.sheet = .toolchain }
             }
-            CommandMenu("Terminal") {
-                Button("New Terminal") {
-                    app.showTerminal(new: true)
-                }.keyboardShortcut("t")
-
-                Button("Split Terminal") {
-                    app.showTerminal()
-                    app.terminals.split(cwd: app.activeProjectRoot ?? URL(fileURLWithPath: NSHomeDirectory()))
-                }.keyboardShortcut("d").disabled(!app.terminals.hasFocusedSession)
-
-                Button("Close Split Pane") {
-                    app.terminals.closeFocusedSession()
-                }.keyboardShortcut("d", modifiers: [.command, .shift]).disabled(!app.terminals.hasFocusedSession)
-
-                Button("Previous Terminal Tab") {
-                    app.terminals.activateRelativeGroup(-1)
-                }.keyboardShortcut("[", modifiers: [.command, .shift]).disabled(app.terminals.groups.count < 2)
-
-                Button("Next Terminal Tab") {
-                    app.terminals.activateRelativeGroup(1)
-                }.keyboardShortcut("]", modifiers: [.command, .shift]).disabled(app.terminals.groups.count < 2)
-
-                Button("Clear Terminal") {
-                    if let groupID = app.terminals.focusedGroupID { app.terminals.clear(in: groupID) }
-                }.keyboardShortcut("k").disabled(!app.terminals.hasFocusedSession)
-
-                Button("Copy All Terminal Output") {
-                    if let groupID = app.terminals.focusedGroupID { app.terminals.copyAll(in: groupID) }
-                }.keyboardShortcut("c", modifiers: [.command, .shift]).disabled(!app.terminals.hasFocusedSession)
-            }
+            TerminalCommands(app: app, manager: app.terminals)
             CommandMenu("Diagnostics") {
                 Button("Editor Rendering Lab…") { EditorRenderingLab.show() }
             }
@@ -152,5 +127,41 @@ struct VerilogIDEApp: App {
             }
         }
         Settings { SettingsView().environmentObject(app) }
+    }
+}
+
+@MainActor
+private struct TerminalCommands: Commands {
+    @ObservedObject var app: AppState
+    @ObservedObject var manager: TerminalManager
+
+    private func split(_ axis: Axis) {
+        guard manager.hasFocusedSession else { return }
+        manager.split(cwd: app.activeProjectRoot ?? URL(fileURLWithPath: NSHomeDirectory()), axis: axis)
+    }
+
+    var body: some Commands {
+        CommandMenu("Terminal") {
+            Button("New Terminal") { app.showTerminal(new: true) }.keyboardShortcut("t")
+            Group {
+                Button("Split Side by Side") { split(.horizontal) }.keyboardShortcut("d")
+                Button("Split Above and Below") { split(.vertical) }
+                    .keyboardShortcut("d", modifiers: [.command, .option])
+            }.disabled(!manager.hasFocusedSession || (manager.current?.sessions.count ?? 0) >= 4)
+            Button("Close Split Pane") { manager.closeFocusedSession() }
+                .keyboardShortcut("d", modifiers: [.command, .shift]).disabled(!manager.hasFocusedSession)
+            Group {
+                Button("Previous Terminal Tab") { manager.activateRelativeGroup(-1) }
+                    .keyboardShortcut("[", modifiers: [.command, .shift])
+                Button("Next Terminal Tab") { manager.activateRelativeGroup(1) }
+                    .keyboardShortcut("]", modifiers: [.command, .shift])
+            }.disabled(!manager.hasFocusedSession || manager.groups.count < 2)
+            Group {
+                Button("Find in Scrollback…") { manager.responder?.view.showSearch() }
+                Button("Clear Terminal") { manager.responder?.clear() }.keyboardShortcut("k")
+                Button("Copy All Terminal Output") { manager.responder?.copyAll() }
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+            }.disabled(!manager.hasFocusedSession)
+        }
     }
 }

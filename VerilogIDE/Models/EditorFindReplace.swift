@@ -124,6 +124,8 @@ final class EditorFindReplaceEngine {
     private var replaceRevision = 0
     private var replaceAllRevision = 0
     private var painted = false
+    private var paintDirty = true
+    private var paintedSelection: NSRange?
 
     func discardCommands(next: Int, previous: Int, replace: Int, replaceAll: Int) {
         dispatchPrecondition(condition: .onQueue(.main))
@@ -198,6 +200,7 @@ final class EditorFindReplaceEngine {
     private func rebuild(_ text: String, query: String, caseSensitive: Bool, wholeWord: Bool) {
         snapshot = text; previousQuery = query; previousCase = caseSensitive; previousWord = wholeWord
         search = EditorSearch(text, query: query, caseSensitive: caseSensitive, wholeWord: wholeWord)
+        paintDirty = true
     }
 
     private func navigate(_ index: Int, in textView: NSTextView) {
@@ -211,19 +214,42 @@ final class EditorFindReplaceEngine {
         dispatchPrecondition(condition: .onQueue(.main))
         let length = (textView.string as NSString).length
         guard let layout = textView.layoutManager else { return }
-        if painted, length > 0 {
-            layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange: NSRange(location: 0, length: length))
+
+        // A text edit can move temporary attributes before a queued search
+        // rebuild. Clear the old paint once; never reuse stale match ranges.
+        guard snapshot == textView.string else {
+            if painted, length > 0 {
+                layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange: NSRange(location: 0, length: length))
+                textView.needsDisplay = true
+            }
+            painted = false; paintDirty = true; paintedSelection = nil
+            return
         }
-        painted = false
-        guard snapshot == textView.string else { textView.needsDisplay = true; return }
+
         let selection = textView.selectedRange()
-        for match in search.ranges where NSMaxRange(match) <= length {
+        let active = search.ranges.contains(selection) ? selection : nil
+        func paint(_ range: NSRange, active: Bool) {
+            guard NSMaxRange(range) <= length else { return }
             layout.addTemporaryAttribute(.backgroundColor,
-                value: match == selection ? NSColor.controlAccentColor.withAlphaComponent(0.42) : NSColor.systemYellow.withAlphaComponent(0.28),
-                forCharacterRange: match)
-            painted = true
+                value: active ? NSColor.controlAccentColor.withAlphaComponent(0.42) : NSColor.systemYellow.withAlphaComponent(0.28),
+                forCharacterRange: range)
         }
-        textView.needsDisplay = true
+        if paintDirty {
+            if painted, length > 0 {
+                layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange: NSRange(location: 0, length: length))
+            }
+            for match in search.ranges { paint(match, active: match == active) }
+            let changed = painted || !search.ranges.isEmpty
+            painted = !search.ranges.isEmpty
+            paintDirty = false; paintedSelection = active
+            if changed { textView.needsDisplay = true }
+        } else if active != paintedSelection {
+            // Cursor-only updates recolor at most two ranges, not all matches.
+            if let old = paintedSelection { paint(old, active: false) }
+            if let active { paint(active, active: true) }
+            paintedSelection = active
+            textView.needsDisplay = true
+        }
     }
 
     private func clear(in textView: NSTextView) {

@@ -150,3 +150,6 @@ ED-15/16 CI run 49238176466 completed successfully; owner requested continuation
 - [ ] UI-09 Reduce production editor horizontal inset (12 to 2 pt), fragment padding (2 pt), gutter label right padding (8 to 5 pt). Gutter width 48 pt and vertical inset preserved. Native visual verification pending.
 
 ED-20 extracted-method Linux Swift 6 strict concurrency probe: 31 assertions, zero failures; actual native keyboard, undo and UI-09 spacing verification pending.
+
+ED-19 native macOS CI run 49567300472 completed successfully. Owner confirms immediate dedent and reduced ruler spacing working at 6746184; broader undo/nested lexical acceptance remains open.
+- [ ] ED-21 Editor performance: shared immutable production line map, streaming UTF-16 scan, no redundant gutter invalidation on unrelated updates, cached find paint, bounded syntax coloring with explicit large-document indication. Core regression added; macOS UI stress and native CI pending.

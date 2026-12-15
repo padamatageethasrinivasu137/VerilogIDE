@@ -202,13 +202,14 @@ struct CodeEditor: NSViewRepresentable {
 
         tv.textContainer?.widthTracksTextView = true
         configureWrapping(tv, scroll: scroll)
-        let gutter = EditorLineGutter(scroll: scroll, editor: tv)
+        let map = EditorLineMap(text)
+        let gutter = EditorLineGutter(scroll: scroll, editor: tv, sharedLineMap: map)
         let host = EditorGutterHost(scroll: scroll, gutter: gutter)
         context.coordinator.scroll = scroll
         context.coordinator.gutter = gutter
         context.coordinator.lastActive = isActive
         context.coordinator.lastFocusRequest = isActive ? focusRequest : nil
-        context.coordinator.lineMap = EditorLineMap(text)
+        context.coordinator.lineMap = map
         let request = focusRequest
 
         DispatchQueue.main.async {
@@ -249,12 +250,15 @@ struct CodeEditor: NSViewRepresentable {
             context.coordinator.documentUndo.removeAllActions()
             context.coordinator.lineMap = EditorLineMap(text)
             context.coordinator.invalidateBrackets()
-            context.coordinator.gutter?.invalidateLines()
+            context.coordinator.gutter?.updateLineMap(context.coordinator.lineMap)
             context.coordinator.highlight(in: tv)
             context.coordinator.publishCursor(tv)
         }
 
-        if tv.font != font { tv.font = font }
+        if tv.font != font {
+            tv.font = font
+            context.coordinator.gutter?.needsDisplay = true
+        }
         if tv.textContainer?.widthTracksTextView != wrapsLines { configureWrapping(tv, scroll: scroll) }
 
         let becameActive = isActive && !context.coordinator.lastActive
@@ -283,7 +287,6 @@ struct CodeEditor: NSViewRepresentable {
                    context.coordinator.parent.focusRequest != nil { tv.window?.makeFirstResponder(tv) }
             }
         }
-        context.coordinator.gutter?.needsDisplay = true
         if !isActive {
             context.coordinator.cancelFindUpdate()
             return
@@ -765,7 +768,9 @@ struct CodeEditor: NSViewRepresentable {
             if parent.text != tv.string { parent.text = tv.string }
             lineMap = EditorLineMap(tv.string)
             invalidateBrackets()
-            // The shared gutter observes NSText.didChangeNotification directly.
+            // The production gutter shares this immutable snapshot rather than
+            // rebuilding the same document index from its own notification.
+            gutter?.updateLineMap(lineMap)
             publishCursor(tv)
             scheduleHighlight(in: tv)
         }
@@ -774,7 +779,7 @@ struct CodeEditor: NSViewRepresentable {
             highlightWork?.cancel()
 
             let work = DispatchWorkItem { [weak self, weak tv] in
-                guard let self, let tv else { return }
+                guard let self, let tv, self.scroll?.documentView === tv else { return }
                 self.highlight(in: tv)
             }
 
@@ -809,7 +814,8 @@ struct CodeEditor: NSViewRepresentable {
                 forCharacterRange: fullRange
             )
 
-            for token in (parent.isHDL ? VerilogSyntax.tokens(in: source) : [])
+            let colorSyntax = parent.isHDL && EditorRenderingBudget.allowsSyntaxHighlighting(utf16Length: ns.length)
+            for token in (colorSyntax ? VerilogSyntax.tokens(in: source) : [])
             where NSIntersectionRange(token.range, fullRange).length > 0 {
                 layoutManager.addTemporaryAttribute(
                     .foregroundColor,
@@ -886,10 +892,10 @@ final class EditorLineGutter: NSView {
 
     override var isFlipped: Bool { true }
 
-    init(scroll: NSScrollView, editor: NSTextView) {
+    init(scroll: NSScrollView, editor: NSTextView, sharedLineMap: EditorLineMap? = nil) {
         self.editor = editor
         self.scroller = scroll
-        self.lineMap = EditorLineMap(editor.string)
+        self.lineMap = sharedLineMap ?? EditorLineMap(editor.string)
         super.init(frame: .zero)
         scroll.contentView.postsBoundsChangedNotifications = true
         scroll.contentView.postsFrameChangedNotifications = true
@@ -898,7 +904,10 @@ final class EditorLineGutter: NSView {
         nc.addObserver(self, selector: #selector(invalidateGeometry(_:)), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         nc.addObserver(self, selector: #selector(invalidateGeometry(_:)), name: NSView.frameDidChangeNotification, object: scroll.contentView)
         nc.addObserver(self, selector: #selector(invalidateGeometry(_:)), name: NSView.frameDidChangeNotification, object: editor)
-        nc.addObserver(self, selector: #selector(invalidateText(_:)), name: NSText.didChangeNotification, object: editor)
+        // Standalone diagnostic hosts still own their own line map.
+        if sharedLineMap == nil {
+            nc.addObserver(self, selector: #selector(invalidateText(_:)), name: NSText.didChangeNotification, object: editor)
+        }
         setAccessibilityElement(false)
     }
     required init?(coder: NSCoder) { nil }
@@ -906,9 +915,12 @@ final class EditorLineGutter: NSView {
     @objc private func invalidateGeometry(_ note: Notification) { needsDisplay = true }
     @objc private func invalidateText(_ note: Notification) { invalidateLines() }
 
-    /// Also called for programmatic disk reloads, which may not emit didChange.
     func invalidateLines() {
-        lineMap = EditorLineMap(editor?.string ?? "")
+        updateLineMap(EditorLineMap(editor?.string ?? ""))
+    }
+
+    func updateLineMap(_ map: EditorLineMap) {
+        lineMap = map
         needsDisplay = true
     }
 

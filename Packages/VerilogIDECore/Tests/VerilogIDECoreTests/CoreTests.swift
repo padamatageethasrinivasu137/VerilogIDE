@@ -664,4 +664,26 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(HDLEditing.typedCloser("e", source: selected, selection: NSRange(location: selected.utf16.count - 1, length: 1)))
         XCTAssertNil(HDLEditing.typedCloser("end", source: selected, selection: NSRange(location: selected.utf16.count, length: 0)))
     }
+    func testStreamingEditorLineMapAndRenderingBudget() {
+        let samples = ["", "\r", "\n", "\r\n", "\r\r\n", "a\r\nb\rc\n", "😀\r\nx\n", String(repeating: "wire [31:0] a;\r\n", count: 40_000)]
+        for text in samples {
+            let map = EditorLineMap(text)
+            let units = Array(text.utf16)
+            var expected = [0]
+            var i = 0
+            while i < units.count {
+                if units[i] == 13 {
+                    i += 1
+                    if i < units.count && units[i] == 10 { i += 1 }
+                    expected.append(i)
+                } else if units[i] == 10 { i += 1; expected.append(i) }
+                else { i += 1 }
+            }
+            XCTAssertEqual(map.starts, expected)
+            XCTAssertEqual(map.length, units.count)
+        }
+        XCTAssertTrue(EditorRenderingBudget.allowsSyntaxHighlighting(utf16Length: 262_144))
+        XCTAssertFalse(EditorRenderingBudget.allowsSyntaxHighlighting(utf16Length: 262_145))
+        XCTAssertFalse(EditorRenderingBudget.allowsSyntaxHighlighting(utf16Length: -1))
+    }
 }

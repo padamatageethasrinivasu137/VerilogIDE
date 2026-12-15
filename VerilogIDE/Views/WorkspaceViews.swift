@@ -511,6 +511,14 @@ struct EditorPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if ["v", "sv", "vh", "svh"].contains(tab.url.pathExtension.lowercased()),
+               !EditorRenderingBudget.allowsSyntaxHighlighting(utf16Length: tab.text.utf16.count) {
+                Text("Large document — syntax coloring and advanced lexical editing limited")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(.bar)
+            }
             if findPresented {
                 EditorFindReplaceBar(
                     isPresented: $findPresented,

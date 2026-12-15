@@ -259,7 +259,10 @@ struct CodeEditor: NSViewRepresentable {
             tv.font = font
             context.coordinator.gutter?.needsDisplay = true
         }
-        if tv.textContainer?.widthTracksTextView != wrapsLines { configureWrapping(tv, scroll: scroll) }
+        if tv.textContainer?.widthTracksTextView != wrapsLines {
+            configureWrapping(tv, scroll: scroll)
+            context.coordinator.gutter?.needsDisplay = true
+        }
 
         let becameActive = isActive && !context.coordinator.lastActive
         let requestedFocus = isActive && focusRequest != nil && focusRequest != context.coordinator.lastFocusRequest
@@ -434,6 +437,7 @@ struct CodeEditor: NSViewRepresentable {
 
         var parent: CodeEditor
         private var highlightWork: DispatchWorkItem?
+        private var syntaxPainted = false
         private var findUpdateWork: DispatchWorkItem?
         var lastJumpToken: UUID?
         private var fontKeyMonitor: Any?
@@ -800,8 +804,17 @@ struct CodeEditor: NSViewRepresentable {
             let fullRange = NSRange(location: 0, length: ns.length)
 
             guard fullRange.length > 0 else {
+                syntaxPainted = false
+                findEngine.render(in: tv)
                 return
             }
+
+            let colorSyntax = parent.isHDL && EditorRenderingBudget.allowsSyntaxHighlighting(utf16Length: ns.length)
+            if !colorSyntax && !syntaxPainted {
+                findEngine.render(in: tv)
+                return
+            }
+            syntaxPainted = colorSyntax
 
             layoutManager.removeTemporaryAttribute(
                 .foregroundColor,
@@ -814,7 +827,6 @@ struct CodeEditor: NSViewRepresentable {
                 forCharacterRange: fullRange
             )
 
-            let colorSyntax = parent.isHDL && EditorRenderingBudget.allowsSyntaxHighlighting(utf16Length: ns.length)
             for token in (colorSyntax ? VerilogSyntax.tokens(in: source) : [])
             where NSIntersectionRange(token.range, fullRange).length > 0 {
                 layoutManager.addTemporaryAttribute(

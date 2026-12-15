@@ -153,3 +153,5 @@ ED-20 extracted-method Linux Swift 6 strict concurrency probe: 31 assertions, ze
 
 ED-19 native macOS CI run 49567300472 completed successfully. Owner confirms immediate dedent and reduced ruler spacing working at 6746184; broader undo/nested lexical acceptance remains open.
 - [ ] ED-21 Editor performance: shared immutable production line map, streaming UTF-16 scan, no redundant gutter invalidation on unrelated updates, cached find paint, bounded syntax coloring with explicit large-document indication. Core regression added; macOS UI stress and native CI pending.
+
+ED-21 exact core blob 57a1b9a4e2b544d36b1cd20438107a54e19e913d verified against Linux Swift 6 strict-concurrency probe: 2403 documents, 12018 assertions passed. Native redraw, large-document responsiveness and find/undo retest remain pending.

@@ -1,6 +1,7 @@
 
 import SwiftUI
 import AppKit
+import Dispatch
 import VerilogIDECore
 
 enum EditorFindReplaceMode: String {
@@ -108,8 +109,10 @@ struct EditorFindReplaceBar: View {
     }
 }
 
-/// All changes occur in the deferred editor update, never in SwiftUI layout.
-@MainActor
+/// Per-editor state confined to the main queue. The AppKit coordinator's
+/// delegate/representable isolation annotations vary across SDK versions;
+/// enforce the shared synchronous main-queue contract at every entry point.
+/// Only update() can edit text, and it is invoked by the deferred find work.
 final class EditorFindReplaceEngine {
     private var search = EditorSearch("", query: "")
     private var snapshot: String?
@@ -122,12 +125,8 @@ final class EditorFindReplaceEngine {
     private var replaceAllRevision = 0
     private var painted = false
 
-    // The coordinator can be constructed in a synchronous nonisolated context.
-    // Initial state is Sendable value data only; all search and AppKit operations
-    // remain main-actor isolated.
-    nonisolated init() {}
-
     func discardCommands(next: Int, previous: Int, replace: Int, replaceAll: Int) {
+        dispatchPrecondition(condition: .onQueue(.main))
         nextRevision = next; previousRevision = previous
         replaceRevision = replace; replaceAllRevision = replaceAll
     }
@@ -135,6 +134,7 @@ final class EditorFindReplaceEngine {
     func update(textView: NSTextView, isPresented: Bool, query: String, replacement: String,
                 next: Int, previous: Int, replace: Int, replaceAll: Int,
                 caseSensitive: Bool, wholeWord: Bool) -> String {
+        dispatchPrecondition(condition: .onQueue(.main))
         let goNext = next != nextRevision, goPrevious = previous != previousRevision
         let replaceOne = replace != replaceRevision, replaceEvery = replaceAll != replaceAllRevision
         discardCommands(next: next, previous: previous, replace: replace, replaceAll: replaceAll)
@@ -208,6 +208,7 @@ final class EditorFindReplaceEngine {
     }
 
     func render(in textView: NSTextView) {
+        dispatchPrecondition(condition: .onQueue(.main))
         let length = (textView.string as NSString).length
         guard let layout = textView.layoutManager else { return }
         if painted, length > 0 {

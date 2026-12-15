@@ -32,9 +32,12 @@ programming.
 - Simulation snapshots project preferences before indexing. The runtime uses
   a fresh output directory. Publication checks file identity and preserves
   unknown destinations. External HDL and compiler flags must be trusted.
-- Clean previews recognized simulation artifacts and empty output folders.
+- Clean previews outputs with matching local receipts. The separate Build
+  menu action reviews legacy artifacts and empty output folders.
   It rechecks identity before removal, skips open files and preserves logs,
-  diagnostics and history. Review legacy candidates before confirming.
+  diagnostics and history. Optional per-project retention limits compiler
+  builds to ten when older items remain eligible. Advisory locks coordinate
+  participating IDE processes. Close external simulators before cleaning.
 - Process execution closes the parent's duplicate pipe-write handles, handles a
   stop requested during process launch, and clears the current simulation handle
   on all exit paths.

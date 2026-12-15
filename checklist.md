@@ -72,11 +72,11 @@ Baseline: 840a338, 2026-12-13. P00–P02 acceptance pending. P03 in progress. ID
 - [ ] P04-GATE Actual Icarus regression scenarios (valid, invalid, missing/multiple TB, wrapper, timeout, stop, spaces, SV).
 
 ## P05 — generated artifact cleanup
-- [ ] CLEAN-01 Manifest or proven owned run directory for every generated artifact; safe bounded retention.
-- [ ] CLEAN-02 Clean toolbar/menu/palette share one service; no FPGA behavior; preview/count/confirmation where appropriate.
-- [ ] CLEAN-03 Preserve source, headers, README, user VCD/GTKW, unknown a.out, unknown directories, git and external paths (P0).
-- [ ] CLEAN-04 Symlink/path traversal tests, active-run lock, partial failure reporting and idempotent cleanup (P0).
-- [ ] CLEAN-05 Remove only owned simulation binaries, VCD, wrapper, GTKWave config and temp files; update explorer and waveform state.
+- [ ] CLEAN-01 Manifest or proven owned run directory for every generated artifact; safe bounded retention. Session 037 verified local receipts and opt-in retention of ten builds. Unclassified runtime files and viewer controls excluded.
+- [ ] CLEAN-02 Clean toolbar/menu/palette share one service; no FPGA behavior; preview/count/confirmation where appropriate. Native coordinator and preview passed. Legacy review moved to a separate Build action.
+- [ ] CLEAN-03 Preserve source, headers, README, user VCD/GTKW, unknown a.out, unknown directories, git and external paths (P0). Session 037 preserved a copied valid VCD and forged project manifest.
+- [ ] CLEAN-04 Symlink/path traversal tests, active-run lock, partial failure reporting and idempotent cleanup (P0). Tested lock contention, stale previews, directory swaps, hard links and repeated Clean.
+- [ ] CLEAN-05 Remove only owned simulation binaries, VCD, wrapper, GTKWave config and temp files; update explorer and waveform state. Native waveform reset and history preservation passed. Owner and external-tool review pending.
 - [ ] P05-GATE Ownership and destructive regression tests on temp fixtures; no user files harmed.
 
 ## P06 — owner-approved UI
@@ -99,7 +99,7 @@ Baseline: 840a338, 2026-12-13. P00–P02 acceptance pending. P03 in progress. ID
 - [ ] REL-06 Owner approves actual app and screenshots; reviewed merge and v1.0.0 tag after approval only.
 - [ ] P07-GATE Release complete and final report published.
 
-Next work is P03. SCOPE-01/02 and P00 remain open. Do not check later gates without evidence.
+Next work is P06 integration and pending native checks. SCOPE-01/02 and P00 remain open. Do not check later gates without evidence.
 
 - [ ] ED-12 Independent AppKit gutter E09/E10 owner screenshots confirm visible code + line numbers, new lines and initial syntax colors. Shared implementation promoted to production; production scroll/edit/wrap/resize, live highlighting and tab tests pending.
 

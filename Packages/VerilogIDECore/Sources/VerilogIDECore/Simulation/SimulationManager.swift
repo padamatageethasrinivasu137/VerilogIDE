@@ -252,10 +252,20 @@ public final class SimulationManager: @unchecked Sendable {
         }
         defer { lock.withLock { current = nil; executing = false; stopRequested = false } }
         if lock.withLock({ stopRequested }) { return fail("Stopped.", cancelled: true) }
+        let lease: ProjectRunLease
+        do { lease = try ProjectRunLease(plan.projectRoot) }
+        catch { return fail(error.localizedDescription) }
+        defer { withExtendedLifetime(lease) {} }
+        func register(_ url: URL) {
+            if !SimulationCleanup.record(url, plan: plan, lease: lease) {
+                onLog(LogLine("No cleanup receipt for \(url.path). Automatic retention will preserve it.", .info))
+            }
+        }
         do {
             try SimulationOutput.prepareBuild(plan)
             if let w = plan.wrapperFile, let src = plan.wrapperSource {
                 try Data(src.utf8).write(to: w, options: .withoutOverwriting)
+                register(w)
             }
         } catch { return fail("Could not prepare build directory: \(error.localizedDescription)") }
 
@@ -276,6 +286,7 @@ public final class SimulationManager: @unchecked Sendable {
             onLog(LogLine("Compilation failed (exit \(compile.exitCode)). GTKWave was not launched.", .error))
             return fail("Compilation failed", compile: compile.exitCode, diags: diags)
         }
+        register(plan.vvpFile)
         onLog(LogLine("Compiled in \(String(format: "%.2f", compile.duration)) s", .success))
 
         let output: SimulationOutput
@@ -321,6 +332,7 @@ public final class SimulationManager: @unchecked Sendable {
                     self.lock.withLock { self.stopRequested }
                 }
                 published[key] = receipt
+                register(receipt.file)
                 info = publishedInfo
                 if publishedInfo.url.path != v.path {
                     onLog(LogLine("Preserved existing \(v.path). Using a separate output file.", .info))
@@ -333,8 +345,8 @@ public final class SimulationManager: @unchecked Sendable {
                 onLog(LogLine(error.localizedDescription, .error))
             }
         }
-        // Retention is explicit via the reviewed cleanup service. Do not
-        // recursively prune unverified directories in a user's workspace.
+        // The UI applies opted-in retention after this lease ends, using the
+        // current open-document list. Never prune the runtime directory.
         let dur = Date().timeIntervalSince(start)
         onLog(LogLine("Simulation finished in \(String(format: "%.2f", dur)) s", .success))
         return SimulationOutcome(success: true, compileExitCode: 0, runExitCode: run.exitCode, timedOut: false, cancelled: false,

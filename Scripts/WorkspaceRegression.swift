@@ -27,7 +27,23 @@ extension TerminalRegression {
         if ProcessInfo.processInfo.environment["VERIFY_GTKWAVE"] == "1" {
             try verifyViewer(app, wave: wave)
         }
+        let builds = root.appendingPathComponent("build/sim")
+        func runCount() throws -> Int { try fm.contentsOfDirectory(atPath: builds.path).count }
+        let originalRuns = try runCount()
+        var settings = SimulationPreferences.load(for: root)
+        defer { SimulationPreferences.reset(for: root) }
+        try check("automatic retention initially off", settings.retainRecentBuilds != true)
+        settings.retainRecentBuilds = true
+        try settings.save(for: root)
+        for index in 1...11 {
+            app.runSimulation()
+            try wait("retention run \(index)") { !app.isBusy && app.alert == nil && !app.waveformIsPrevious }
+        }
+        let remaining = try runCount()
+        try check("ten compiler runs retained with history", originalRuns >= 1 && remaining == 10 && app.history.count >= 11)
         let bytes = try Data(contentsOf: wave)
+        let personal = wave.deletingLastPathComponent().appendingPathComponent("personal.vcd")
+        try bytes.write(to: personal, options: .withoutOverwriting)
         let unknown = wave.deletingLastPathComponent().appendingPathComponent("notes.txt")
         try Data("keep".utf8).write(to: unknown)
         let history = app.history.count
@@ -57,6 +73,7 @@ extension TerminalRegression {
                     let labels = views.compactMap { ($0 as? NSTextField)?.stringValue }.joined(separator: "\n")
                     guard labels.contains(root.resolvingSymlinksInPath().path),
                           paths.contains("simulation/wave.vcd"), !paths.contains("notes.txt"),
+                          !paths.contains("personal.vcd"), paths.contains("verified run"),
                           !paths.contains("top_tb.sv"), views.contains(where: { $0 is NSScrollView }),
                           let button = views.compactMap({ $0 as? NSButton }).first(where: {
                               confirm ? $0.title.hasPrefix("Clean ") : $0.title == "Cancel"
@@ -76,7 +93,8 @@ extension TerminalRegression {
         try check("native Clean resets waveform and preserves source and history",
                   !fm.fileExists(atPath: wave.path) && app.lastVCD == nil && app.selectedSignals.isEmpty &&
                   app.history.count == history && (try? Data(contentsOf: file)) == original &&
-                  (try? Data(contentsOf: unknown)) == Data("keep".utf8))
+                  (try? Data(contentsOf: unknown)) == Data("keep".utf8) &&
+                  (try? Data(contentsOf: personal)) == bytes)
         app.cleanProjectArtifacts()
         try check("repeated Clean", app.alert?.title == "Nothing to clean")
     }

@@ -122,11 +122,19 @@ doesn't confirm a refresh, use **Reload Waveform** in GTKWave.
 
 ### Reviewing Clean
 
-Stop simulations and close external tools using the output first. Review each
+Stop simulations and close external tools using the output first. **Clean**
+checks local ownership records for up to 128 runs in this project. Review each
 path in the confirmation list. Clean permanently removes approved entries.
-Legacy Icarus output can belong to another tool. Cancel if any item should be
-kept. Open files, links, custom settings and unrecognized entries are protected.
-Automatic run pruning remains disabled pending manifest-based ownership.
+For older outputs choose **Build → Review Legacy Simulation Files**.
+This uses content recognition. It can include files produced by other tools.
+Cancel if any listed file should be kept. Open files, links, custom settings
+and unrecognized entries are protected.
+
+To bound compiler output, enable **Keep only the latest 10 verified compiler
+builds** in Settings → Simulation and save for this project. It starts off.
+After a successful run the IDE removes unchanged older compiler binaries,
+generated wrappers and their empty run folders. It keeps waveforms, history,
+unknown files and additional testbench output.
 
 ### Integrated terminal
 

@@ -400,7 +400,7 @@ struct SettingsView: View {
                 .id(app.activeSimulationProjectRoot)
                 .tabItem { Label("Simulation", systemImage: "play.rectangle") }
         }
-        .padding(20).frame(width: 600, height: 430)
+        .padding(20).frame(width: 610, height: 490)
         .onChange(of: iv) { _, _ in app.applyToolSettings() }
         .onChange(of: vvp) { _, _ in app.applyToolSettings() }
         .onChange(of: gtk) { _, _ in app.applyToolSettings() }
@@ -439,6 +439,13 @@ private struct SimulationSettingsPane: View {
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             TextField("Waveform directory", text: $values.waveformDirectory)
             Stepper("Timeout \(Int(values.timeout)) s", value: $values.timeout, in: 5...3600, step: 5)
+            if root != nil {
+                Toggle("Keep only the latest 10 verified compiler builds", isOn: Binding(
+                    get: { values.retainRecentBuilds == true },
+                    set: { values.retainRecentBuilds = $0 }
+                ))
+                .help("After a successful run, remove unchanged older IDE binaries and wrappers. Keep waveforms and history.")
+            }
             if let issue { Text(issue).font(.caption).foregroundStyle(.red) }
             HStack {
                 if let root {

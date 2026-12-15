@@ -12,22 +12,26 @@ public enum SimulationCleanup {
         public let relativePath: String
         public let reason: String
         public let isDirectory: Bool
-        fileprivate let identity: Identity
+        let identity: Identity
     }
-    fileprivate struct Identity: Equatable, Sendable {
+    struct Identity: Equatable, Sendable, Codable {
         let device: UInt64
         let inode: UInt64
         let links: UInt64
         let size: Int64
         let seconds: Int64
         let nanos: Int64
+        let changedSeconds: Int64
+        let changedNanos: Int64
         let mode: UInt32
         init(_ s: stat) {
             device = UInt64(s.st_dev); inode = UInt64(s.st_ino); size = Int64(s.st_size)
             links = UInt64(s.st_nlink)
             #if canImport(Darwin)
+            changedSeconds = Int64(s.st_ctimespec.tv_sec); changedNanos = Int64(s.st_ctimespec.tv_nsec)
             seconds = Int64(s.st_mtimespec.tv_sec); nanos = Int64(s.st_mtimespec.tv_nsec)
             #else
+            changedSeconds = Int64(s.st_ctim.tv_sec); changedNanos = Int64(s.st_ctim.tv_nsec)
             seconds = Int64(s.st_mtim.tv_sec); nanos = Int64(s.st_mtim.tv_nsec)
             #endif
             mode = UInt32(s.st_mode) & UInt32(S_IFMT)
@@ -38,16 +42,17 @@ public enum SimulationCleanup {
         public let root: URL
         public let candidates: [Candidate]
         public let preserved: Int
-        fileprivate let rootIdentity: Identity
+        let rootIdentity: Identity
     }
     public struct Result: Sendable {
         public var removed: [String] = []
         public var skipped: [String] = []
     }
     public enum Failure: LocalizedError {
-        case unsafeDirectory, scanLimit
+        case unsafeDirectory, scanLimit, busy
         public var errorDescription: String? {
             switch self {
+            case .busy: return "The project is in use or cannot be locked. Retry when the simulation or cleanup has finished."
             case .unsafeDirectory: return "Output directory is outside the project, protected, or traverses a symbolic link."
             case .scanLimit: return "Cleanup scan exceeds 4,096 entries or 512 candidates. No files were removed; narrow the output directory."
             }
@@ -56,13 +61,13 @@ public enum SimulationCleanup {
     private static let protected: Set<String> = ["src", "rtl", "hdl", "design", "source", "sources", "tb", "test", "tests", "testbench", "testbenches", "programs", "scripts", "verilog-runner", "node_modules", "reports", "build", "deriveddata"]
     private static func components(_ path: String) -> [String] { path.split(separator: "/").map(String.init) }
     private static func safe(_ part: String) -> Bool { !part.isEmpty && part != "." && part != ".." && !part.hasPrefix(".") && !part.contains("/") }
-    private static func identity(_ fd: Int32) -> Identity? { var s = stat(); return fstat(fd, &s) == 0 ? Identity(s) : nil }
-    private static func identity(_ fd: Int32, _ name: String) -> Identity? {
+    static func identity(_ fd: Int32) -> Identity? { var s = stat(); return fstat(fd, &s) == 0 ? Identity(s) : nil }
+    static func identity(_ fd: Int32, _ name: String) -> Identity? {
         var s = stat(); return fstatat(fd, name, &s, AT_SYMLINK_NOFOLLOW) == 0 ? Identity(s) : nil
     }
     /// Resolve every descendant component via a directory descriptor, never
     /// through a symlink. Final removal is relative to that same descriptor.
-    private static func withParent<T>(_ root: Int32, path: String, _ body: (Int32, String) -> T?) -> T? {
+    static func withParent<T>(_ root: Int32, path: String, _ body: (Int32, String) -> T?) -> T? {
         let parts = components(path)
         guard !path.hasPrefix("/"), parts.allSatisfy(safe), let name = parts.last else { return nil }
         var fd = dup(root)
@@ -75,7 +80,7 @@ public enum SimulationCleanup {
         }
         return body(fd, name)
     }
-    private static func prefix(_ parent: Int32, _ name: String, expected: Identity) -> String? {
+    static func prefix(_ parent: Int32, _ name: String, expected: Identity) -> String? {
         let fd = openat(parent, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
@@ -85,7 +90,7 @@ public enum SimulationCleanup {
         guard count >= 0, identity(fd) == expected else { return nil }
         return String(bytes: buffer.prefix(count), encoding: .utf8)
     }
-    private static func reason(_ name: String, _ text: String, build: Bool, size: Int64) -> String? {
+    static func reason(_ name: String, _ text: String, build: Bool, size: Int64) -> String? {
         let lower = name.lowercased()
         let lines = text.split(maxSplits: 2, omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         let vvp = lines.count >= 2 && lines[0].hasPrefix("#!") &&
@@ -110,9 +115,9 @@ public enum SimulationCleanup {
         let inputRoot = root.standardizedFileURL
         let root = inputRoot.resolvingSymlinksInPath().standardizedFileURL
         guard root.path != "/" else { throw Failure.unsafeDirectory }
-        let fd = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { throw Failure.unsafeDirectory }
-        defer { close(fd) }
+        let lease = try ProjectRunLease(root)
+        defer { withExtendedLifetime(lease) {} }
+        let fd = lease.fd
         guard let rootIdentity = identity(fd) else { throw Failure.unsafeDirectory }
         let fm = FileManager.default
         // Do not resolve descendant symlinks; keep the configured path spelling.
@@ -194,14 +199,21 @@ public enum SimulationCleanup {
     /// replacement symlink or nonempty folder is preserved and reported.
     public static func execute(_ preview: Preview, protecting: [URL] = []) -> Result {
         var result = Result()
-        let fd = open(preview.root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { result.skipped = preview.candidates.map(\.relativePath); return result }
-        defer { close(fd) }
+        guard let lease = try? ProjectRunLease(preview.root) else {
+            result.skipped = preview.candidates.map(\.relativePath)
+            return result
+        }
+        defer { withExtendedLifetime(lease) {} }
+        let fd = lease.fd
         guard let current = identity(fd), current.sameNode(preview.rootIdentity) else { result.skipped = preview.candidates.map(\.relativePath); return result }
         let protectedPaths = Set(protecting.map { $0.resolvingSymlinksInPath().standardizedFileURL.path })
+        let openFiles = protecting.compactMap { url -> Identity? in
+            var info = stat()
+            return stat(url.path, &info) == 0 ? Identity(info) : nil
+        }
         for item in preview.candidates {
             let path = preview.root.appendingPathComponent(item.relativePath).path
-            let success = !protectedPaths.contains(path) && (withParent(fd, path: item.relativePath) { parent, name -> Bool? in
+            let success = !protectedPaths.contains(path) && !openFiles.contains(where: { $0.sameNode(item.identity) }) && (withParent(fd, path: item.relativePath) { parent, name -> Bool? in
                 guard let current = identity(parent, name), item.isDirectory ? current.sameNode(item.identity) : current == item.identity else { return false }
                 return unlinkat(parent, name, item.isDirectory ? AT_REMOVEDIR : 0) == 0
             } ?? false)

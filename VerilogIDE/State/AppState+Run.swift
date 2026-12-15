@@ -302,6 +302,19 @@ extension AppState {
             if outcome.diagnostics.contains(where: { $0.severity == .error }) { bottomTab = .problems }
             return
         }
+        if SimulationPreferences.load(for: plan.projectRoot).retainRecentBuilds == true {
+            do {
+                let open = tabs.map(\.url)
+                let preview = try SimulationCleanup.verifiedPreview(root: plan.projectRoot, protecting: open, keepingRecentBuilds: 10)
+                let result = SimulationCleanup.execute(preview, protecting: open)
+                if !result.removed.isEmpty || !result.skipped.isEmpty {
+                    log(.sim, LogLine("Build retention removed \(result.removed.count) items and skipped \(result.skipped.count).", .info))
+                    for path in result.removed { log(.sim, LogLine("Removed old build item: \(path)", .info)) }
+                    for path in result.skipped { log(.sim, LogLine("Preserved changed or inaccessible item: \(path)", .info)) }
+                    refreshTrees()
+                }
+            } catch { log(.sim, LogLine("Build retention skipped: \(error.localizedDescription)", .info)) }
+        }
         if outcome.failureMarkers > 0 { log(.sim, LogLine("Output contains \(outcome.failureMarkers) line(s) mentioning error/fail/assertion. Review the log.", .info)) }
         if let info = outcome.vcd {
             lastVCD = info

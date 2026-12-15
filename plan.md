@@ -2,7 +2,7 @@
 
 **Established:** 2026-12-13  
 **Source baseline:** [840a338](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe) (owner's integrated Mac source).  
-**Status:** CLEAN-06 corrected. P03 terminal and P04 simulation have native Mac regression coverage. Earlier acceptance gates remain open. Legacy cleanup always requires individual path review. Keep automatic pruning disabled until CLEAN-01 proves ownership.
+**Status:** CLEAN-06 corrected. P03–P05 have native Mac regression coverage. Earlier acceptance gates remain open. Automatic retention requires opt-in and matching build receipts. Legacy cleanup always requires individual path review.
 **Authority:** Owner's scope and approved dark workspace reference supplied 2026-12-13. This document governs development; [checklist.md](checklist.md) is the acceptance ledger, [problems.md](problems.md) the defect register, and [report.md](report.md) the session log.
 
 ## 1. Product and non-goals
@@ -84,6 +84,8 @@ P04: Retain Icarus compiler/runtime, testbench detector and dependency index as 
 Session 036 decision — key local preferences by canonical project path. Run vvp in a fresh sibling of the configured output directory. Reuse a stable viewer URL only when the last published file still matches its receipt. Retain extra output for review and never recursively remove the requested dump path.
 
 P05: One cleanup service and command for toolbar/menu/palette. Use manifest/owned directories, canonical containment, no symlink traversal, preserve unknown files, active-run locking, accurate preview/count/result, bounded prune of owned run IDs only. Synchronize explorer, waveform state and history. Never clear user history or files merely because of extension.
+
+Session 037 decision — persist up to 128 run manifests per canonical project in local user preferences. Project-supplied files cannot authorize removal. Default Clean requires verified outputs. Separate legacy review remains available. Opt-in retention after success keeps ten recorded builds, removes only eligible compiler products and empty run folders, and leaves waveforms and history alone.
 
 P06: Apply exact visual contract with native layout; simplify menus/toolbar, bottom tabs, settings, command palette and status. Verify keyboard routing between editor, terminal, sidebar and sheets, responsive resizable panels, accessibility/VoiceOver and color contrast. Restore workspace preferences and recent projects; end-to-end edit/run/stop/waveform/clean flow. No feature regressions.
 

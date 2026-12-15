@@ -110,6 +110,8 @@ struct VerilogIDEApp: App {
                 Button("Clean Simulation Files") { app.cleanProjectArtifacts() }
                     .disabled(app.activeSimulationProjectRoot == nil || app.isBusy)
                 Divider()
+                Button("Review Legacy Simulation Files…") { app.cleanProjectArtifacts(reviewLegacy: true) }
+                    .disabled(app.activeSimulationProjectRoot == nil || app.isBusy)
                 Button("Toolchain Manager…") { app.sheet = .toolchain }
             }
             TerminalCommands(app: app, manager: app.terminals)

@@ -10,6 +10,7 @@ public struct SimulationPreferences: Codable, Equatable, Sendable {
     public var language = "2012"
     public var waveformDirectory = "simulation"
     public var timeout = 60.0
+    public var retainRecentBuilds: Bool?
 
     public init() {}
 

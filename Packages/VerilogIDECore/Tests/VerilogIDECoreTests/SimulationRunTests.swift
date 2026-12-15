@@ -15,6 +15,7 @@ final class SimulationRunTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        UserDefaults.standard.removeObject(forKey: SimulationCleanup.Manifest.key(root))
         if FileManager.default.fileExists(atPath: root.path) { try FileManager.default.removeItem(at: root) }
     }
 
@@ -182,6 +183,103 @@ final class SimulationRunTests: XCTestCase {
         XCTAssertNil(result.vcd)
         let next = try await run(plan())
         XCTAssertEqual(next.vcd?.endTime, 3)
+    }
+
+    func testManifestProtectsEditedCopiedOpenAndUnknownFiles() async throws {
+        let first = try plan(name: nil)
+        let result = try await run(first)
+        let wave = try XCTUnwrap(result.vcd?.url)
+        let wrapper = try XCTUnwrap(first.wrapperFile)
+        let fm = FileManager.default
+        let copy = wave.deletingLastPathComponent().appendingPathComponent("personal.vcd")
+        try fm.copyItem(at: wave, to: copy)
+        let forged = first.buildDir.appendingPathComponent("manifest.json")
+        try Data(#"{"owned":["simulation/personal.vcd"]}"#.utf8).write(to: forged)
+        let original = try Data(contentsOf: copy)
+        let preview = try SimulationCleanup.verifiedPreview(root: root)
+        XCTAssertEqual(preview.candidates.count, 3)
+        XCTAssertFalse(preview.candidates.contains { $0.relativePath.contains("personal") || $0.isDirectory })
+        // Preserve an in-place change even when size and mtime are restored.
+        let stamp = try fm.attributesOfItem(atPath: wave.path)[.modificationDate]
+        var changed = original
+        changed[changed.count - 1] = 32
+        try changed.write(to: wave)
+        if let stamp { try fm.setAttributes([.modificationDate: stamp], ofItemAtPath: wave.path) }
+        let fresh = try SimulationCleanup.verifiedPreview(root: root, protecting: [wrapper])
+        XCTAssertEqual(fresh.candidates.map(\.relativePath), ["build/sim/\(first.buildDir.lastPathComponent)/simulation.vvp"])
+        let removed = SimulationCleanup.execute(preview, protecting: [wrapper])
+        XCTAssertEqual(removed.removed.count, 1)
+        XCTAssertEqual(removed.skipped.count, 2)
+        XCTAssertEqual(try Data(contentsOf: wave), changed)
+        XCTAssertEqual(try Data(contentsOf: copy), original)
+        XCTAssertTrue(fm.fileExists(atPath: wrapper.path))
+        XCTAssertTrue(fm.fileExists(atPath: forged.path))
+        let key = SimulationCleanup.Manifest.key(root)
+        UserDefaults.standard.set(Data("corrupt".utf8), forKey: key)
+        XCTAssertTrue(try SimulationCleanup.verifiedPreview(root: root).candidates.isEmpty)
+    }
+
+    func testRetentionUsesOnlyVerifiedBuildsAndKeepsWaveforms() async throws {
+        let fm = FileManager.default
+        var plans: [SimulationPlan] = []
+        for i in 0..<12 {
+            let p = try plan(name: i == 0 ? nil : "wave\(i).vcd")
+            let result = try await run(p)
+            XCTAssertNotNil(result.vcd)
+            plans.append(p)
+        }
+        let old = plans[0]
+        let unknown = old.buildDir.appendingPathComponent("my.v")
+        try Data("module keep; endmodule".utf8).write(to: unknown)
+        let preview = try SimulationCleanup.verifiedPreview(root: root, keepingRecentBuilds: 10)
+        XCTAssertEqual(preview.candidates.count, 4)
+        XCTAssertFalse(preview.candidates.contains { $0.relativePath.hasSuffix(".vcd") })
+        let result = SimulationCleanup.execute(preview)
+        XCTAssertEqual(result.removed.count, 4)
+        XCTAssertTrue(result.skipped.isEmpty)
+        XCTAssertFalse(fm.fileExists(atPath: plans[1].buildDir.path))
+        XCTAssertTrue(fm.fileExists(atPath: unknown.path))
+        XCTAssertTrue(plans.suffix(10).allSatisfy { fm.fileExists(atPath: $0.vvpFile.path) })
+        XCTAssertTrue(plans.allSatisfy { fm.fileExists(atPath: $0.expectedVCD!.path) })
+        XCTAssertTrue(try SimulationCleanup.verifiedPreview(root: root, keepingRecentBuilds: 10).candidates.isEmpty)
+    }
+
+    func testConcurrentRunAndCleanupAreExcludedAcrossManagers() async throws {
+        let first = try plan()
+        let success = try await run(first)
+        XCTAssertTrue(success.success)
+        let preview = try SimulationCleanup.verifiedPreview(root: root)
+        XCTAssertFalse(preview.candidates.isEmpty)
+        let held = try ProjectRunLease(root)
+        defer { withExtendedLifetime(held) {} }
+        XCTAssertThrowsError(try SimulationCleanup.verifiedPreview(root: root))
+        XCTAssertThrowsError(try SimulationCleanup.preview(root: root, waveformDirectory: first.simulationDir))
+        let blocked = SimulationCleanup.execute(preview)
+        XCTAssertEqual(blocked.skipped.count, preview.candidates.count)
+        XCTAssertTrue(blocked.removed.isEmpty)
+        let other = SimulationManager()
+        let second = try plan()
+        let result = await other.execute(second) { _ in }
+        XCTAssertFalse(result.success)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: second.buildDir.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: first.vvpFile.path))
+    }
+
+    func testVerifiedPreviewRejectsLinkAndReplacementAfterReview() async throws {
+        let p = try plan()
+        let result = try await run(p)
+        let wave = try XCTUnwrap(result.vcd?.url)
+        let fm = FileManager.default
+        let preview = try SimulationCleanup.verifiedPreview(root: root)
+        let elsewhere = root.appendingPathComponent("programs/real")
+        try fm.moveItem(at: p.buildDir, to: elsewhere)
+        try fm.createSymbolicLink(at: p.buildDir, withDestinationURL: elsewhere)
+        let alias = root.appendingPathComponent("programs/link.vcd")
+        try fm.linkItem(at: wave, to: alias)
+        XCTAssertTrue(try SimulationCleanup.verifiedPreview(root: root).candidates.isEmpty)
+        XCTAssertTrue(SimulationCleanup.execute(preview).removed.isEmpty)
+        XCTAssertTrue(fm.fileExists(atPath: elsewhere.appendingPathComponent("simulation.vvp").path))
+        XCTAssertEqual(try Data(contentsOf: wave), try Data(contentsOf: alias))
     }
 
     func testProcessCaptureIsBoundedPerStream() async throws {

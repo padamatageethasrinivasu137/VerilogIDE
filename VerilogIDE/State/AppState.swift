@@ -818,7 +818,7 @@ final class AppState: ObservableObject {
     }
 
     /// One reviewed cleanup path for toolbar, menu and command palette.
-    func cleanProjectArtifacts() {
+    func cleanProjectArtifacts(reviewLegacy: Bool = false) {
         guard !isBusy, !isOpeningWaveform else {
             showError("Clean unavailable", "Stop the current simulation and finish opening the waveform before cleaning.")
             return
@@ -830,10 +830,14 @@ final class AppState: ObservableObject {
         let configured = SimulationPreferences.load(for: root).waveformDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
         let output = configured.hasPrefix("/") ? URL(fileURLWithPath: configured) : root.appendingPathComponent(configured)
         do {
-            let preview = try SimulationCleanup.preview(root: root, waveformDirectory: output, protecting: tabs.map(\.url))
+            let preview = try reviewLegacy
+                ? SimulationCleanup.preview(root: root, waveformDirectory: output, protecting: tabs.map(\.url))
+                : SimulationCleanup.verifiedPreview(root: root, protecting: tabs.map(\.url))
             guard !preview.candidates.isEmpty else {
                 statusText = "No recognized simulation artifacts to clean"
-                showError("Nothing to clean", "No recognized generated files or empty output folders were found in this project. Unknown files, custom configurations and open documents are preserved.")
+                showError("Nothing to clean", reviewLegacy
+                    ? "No recognized artifacts were found. Unknown files and open documents are preserved."
+                    : "No verified outputs are available. For older runs, use Build → Review Legacy Simulation Files.")
                 return
             }
 
@@ -841,8 +845,11 @@ final class AppState: ObservableObject {
             // Cancel is the default action; deletion requires explicit approval.
             let prompt = NSAlert()
             prompt.alertStyle = .warning
-            prompt.messageText = "Clean simulation files?"
-            prompt.informativeText = "\(preview.root.path)\n\nReview all \(preview.candidates.count) items below. Legacy artifacts are recognized by content, not proven ownership. Cleaning permanently removes only these items. Custom scripts, unrecognized files, open documents and source folders are preserved. Close any external process using these files first."
+            prompt.messageText = reviewLegacy ? "Review legacy simulation files?" : "Clean verified simulation files?"
+            let scope = reviewLegacy
+                ? "Legacy artifacts are recognized by content. Cancel if any listed item belongs to you or another tool."
+                : "These files match local run records for this project."
+            prompt.informativeText = "\(preview.root.path)\n\nReview all \(preview.candidates.count) items below. \(scope) Cleaning permanently removes only these items. Custom scripts, unrecognized files, open documents and source folders are preserved. Close any external process using these files first."
             prompt.addButton(withTitle: "Cancel")
             prompt.addButton(withTitle: "Clean \(preview.candidates.count) Items")
             let list = NSTextView.scrollableTextView()
@@ -869,6 +876,7 @@ final class AppState: ObservableObject {
             if let last = lastVCD?.url.resolvingSymlinksInPath().standardizedFileURL.path,
                result.removed.contains(where: { preview.root.appendingPathComponent($0).path == last }) {
                 lastVCD = nil
+                waveformIsPrevious = false
                 selectedSignals.removeAll()
                 signalOrder.removeAll()
             }

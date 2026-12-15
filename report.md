@@ -2,11 +2,11 @@
 
 ## Current handoff
 
-- Date: 2026-12-13
+- Date: 2026-12-15
 - Branch: main (direct implementation checkpoints authorized by owner)
 - Source baseline: [840a338cae41295f5c32a383ada9d07668f87cbe](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe)
-- Current phase: P00 — baseline and scope implementation; acceptance pending.
-- Next action: pull main on Mac, run Scripts/test_all.sh and manually verify simulation-only workspace. P00 gates remain open.
+- Current phase: P03 native terminal after CLEAN-06 verification. P00–P02 acceptance still pending.
+- Next action: exercise the pinned SwiftTerm host and fix PTY and pane routing defects on macOS.
 - Governing files: [plan.md](plan.md), [checklist.md](checklist.md), [problems.md](problems.md).
 - Release target: v1.0.0 simulation-focused native macOS IDE, matching owner's approved dark workspace reference.
 
@@ -259,3 +259,10 @@ Append, do not erase previous session evidence. Keep this current handoff accura
 
 - Owner supplies 8085 tree and authorizes correcting Clean before P03. Previous command only removed build/sim wholesale and .vcd/.gtkw by extension; confirmed WaveformManager writes `.ide.gtkwaverc` with exact zoom content. New SimulationCleanup core scans configured output and timestamp-shaped build/sim run folders, bounds 4096 entries/512 candidates, recognizes VVP shebang/version, Icarus VCD, IDE-marked save/wrapper/Tcl and exact IDE rc content, skips unrecognized and protected paths, symlinks, open files and other devices. Explicit scrollable native preview lists every candidate with reason; cancel default, no mutation before confirmation. POSIX openat/O_NOFOLLOW, fstatat and unlinkat verify file identity and remove files individually; directories only if planned empty and rmdir succeeds. Recheck active root/settings, busy state and open tabs after modal. Preserve history/logs/diagnostics; clear selected waveform only when its path was removed; log failures and refresh tree. Unknown register_bank_gtkwave.tcl cannot be classified from filename alone; preserve unless marked. Disable existing unsafe recursive auto-prune until manifest-based retention. No changes to source/testbench, terminal or FPGA. Legacy signatures are heuristic, explicit confirmation required; external runner concurrency and final compare/unlink race remain limitations.
 - Exact local SimulationCleanup.swift blob 2af78e0d2c236e4a7aa27130ba8d313fa2202f4d compiled with Linux Swift 6.2.1 `-swift-version 6 -strict-concurrency=complete -warnings-as-errors`; 32 assertions passed in isolated temporary 8085-style fixtures, including content detection, source/unknown/custom preservation, open-file exclusion, changed file/nonempty directory rejection, output directory protection and symlink replacement. Added repository XCTest. Actual Mac compilation/alert/GTKWave integration pending. Previous ED-21 native CI 49572892396 completed successfully. Full CLEAN gates remain open; no user files were touched in this session.
+
+## Session 034 — 2026-12-15 / P05 CLEAN-06 native regression
+
+- Fetched main and verified local, remote HEAD and origin/main at fb573410ed53662fc8d10c29ef144ac3097fa8ea. [CI 49585987873](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/49585987873) failed three assertions in one cleanup test. Reproduced all three on arm64 macOS 27.2.1, Xcode 27.2, Swift 6.4.2, Icarus/vvp 13.0. The first sandboxed attempt could not write the compiler cache. Native rerun executed 35 tests.
+- SimulationCleanup.swift now prunes only real directories. That change alone made the original focused test pass. Tightened VVP and waveform header checks and excluded multiply linked files. CoreTests.swift adds a temporary 8085-style project, real compilation and simulation, mixed unknown files, hard links, post-preview document protection, nested removal, repeat preview and byte checks. Updated the plan, ledger, register, README and integration notes. No personal project accessed.
+- Final swift test --package-path Packages/VerilogIDECore passed 36/36 with both cleanup tests. Scripts/verify_samples.sh on the working tree passed 5/6 (BASE-106). Running the same script from a temporary git archive of HEAD Samples and Scripts/verify_samples.sh passed 6/6. Ran the separate test_all.sh Debug xcodebuild step with arm64 destination and signing disabled. Build succeeded with no Swift warnings. Xcode reported skipped metadata extraction because the app has no AppIntents dependency. Verified the original sample/history, scheme diff and untracked Package.resolved checksums unchanged.
+- UI verification pending. On a disposable project run a simulation, invoke Clean while busy, then after completion inspect all paths, cancel and verify unchanged files. Reopen Clean, confirm only disposable output, check explorer and waveform reset, then repeat for an empty preview. Manifest ownership, automatic retention and external run protection remain open. Next work is TERM-01–09. This session's commit is identified by this report entry.

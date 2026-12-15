@@ -686,6 +686,63 @@ final class CoreTests: XCTestCase {
         XCTAssertFalse(EditorRenderingBudget.allowsSyntaxHighlighting(utf16Length: 262_145))
         XCTAssertFalse(EditorRenderingBudget.allowsSyntaxHighlighting(utf16Length: -1))
     }
+    func testCleanupWithRealIcarusAndMixed8085Tree() throws {
+        let locator = ToolLocator()
+        guard let compiler = locator.locate(.iverilog), let runtime = locator.locate(.vvp) else {
+            throw XCTSkip("Icarus and vvp are required for this integration fixture")
+        }
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("Cleanup \(UUID())")
+        let output = root.appendingPathComponent("simulation")
+        try fm.createDirectory(at: output.appendingPathComponent("8085"), withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let preserved = [
+            "src/cpu.v": "module cpu; endmodule",
+            "tb/cpu_tb.v": #"module cpu_tb; cpu dut(); initial begin $dumpfile("simulation/8085/cpu.vcd"); $dumpvars(0,cpu_tb); #1 $finish; end endmodule"#,
+            "programs/boot": "boot image",
+            "scripts/run": "vvp simulation/alu8_flags_sim",
+            "verilog-runner/config": "custom",
+            "simulation/custom.ide.gtkwaverc": "do_initial_zoom_fit 0\n",
+            "simulation/register_bank_gtkwave.tcl": "gtkwave::presentWindow",
+            "simulation/a.out": "#!/bin/vvp-helper\n:ivl_version \"custom\";",
+            "simulation/notes.vcd": "$comment Icarus Verilog $end\n$version custom $end",
+            "simulation/unknown": "untouched",
+            "simulation/tb/keep.vvp": "#!/bin/vvp\n:ivl_version \"12\";\n"
+        ]
+        for (path, text) in preserved {
+            let url = root.appendingPathComponent(path)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+        }
+        for (tool, args) in [(compiler, ["-o", "simulation/alu8_flags_sim", "src/cpu.v", "tb/cpu_tb.v"]),
+                             (runtime, ["-n", "simulation/alu8_flags_sim"])] {
+            let task = Process()
+            task.currentDirectoryURL = root
+            task.executableURL = URL(fileURLWithPath: tool)
+            task.arguments = args
+            try task.run()
+            task.waitUntilExit()
+            XCTAssertEqual(task.terminationStatus, 0)
+        }
+        let binary = output.appendingPathComponent("alu8_flags_sim")
+        let linked = output.appendingPathComponent("linked.vvp")
+        try fm.copyItem(at: binary, to: linked)
+        try fm.linkItem(at: linked, to: root.appendingPathComponent("programs/linked"))
+        let preview = try SimulationCleanup.preview(root: root, waveformDirectory: output)
+        XCTAssertEqual(Set(preview.candidates.map(\.relativePath)),
+                       ["simulation/alu8_flags_sim", "simulation/8085/cpu.vcd", "simulation/8085"])
+        let result = SimulationCleanup.execute(preview, protecting: [binary])
+        XCTAssertEqual(result.skipped, ["simulation/alu8_flags_sim"])
+        XCTAssertEqual(result.removed, ["simulation/8085/cpu.vcd", "simulation/8085"])
+        XCTAssertEqual(try Data(contentsOf: linked), try Data(contentsOf: binary))
+        let remaining = try SimulationCleanup.preview(root: root, waveformDirectory: output)
+        XCTAssertEqual(SimulationCleanup.execute(remaining).removed, ["simulation/alu8_flags_sim"])
+        XCTAssertTrue(try SimulationCleanup.preview(root: root, waveformDirectory: output).candidates.isEmpty)
+        for (path, text) in preserved {
+            XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent(path)), Data(text.utf8), path)
+        }
+    }
+
     func testReviewedSimulationCleanupLegacyArtifactsAndSafety() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

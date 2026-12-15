@@ -33,9 +33,9 @@ programming.
 - Generated simulation build and waveform paths are constrained to the selected
   HDL project and configured waveform directory. A testbench cannot direct the
   IDE to overwrite a source file or generate a waveform outside the Clean scope.
-- Clean removes `build/sim` and `.vcd`/`.gtkw` files in the configured waveform
-  directory, then clears matching waveform state, simulation logs, and Icarus
-  diagnostics. It does not clean FPGA outputs or arbitrary project files.
+- Clean previews recognized simulation artifacts and empty output folders.
+  It rechecks identity before removal, skips open files and preserves logs,
+  diagnostics and history. Review legacy candidates before confirming.
 - Process execution closes the parent's duplicate pipe-write handles, handles a
   stop requested during process launch, and clears the current simulation handle
   on all exit paths.

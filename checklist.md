@@ -1,6 +1,6 @@
 # VerilogIDE — implementation and acceptance checklist
 
-Baseline: 840a338, 2026-12-13. P00 manual acceptance pending; P01 implementation in progress. IDs are stable; do not check an item without linked evidence in [report.md](report.md). Existing code is not equivalent to verified completion. P0 = safety/release blocker; P1 = required functionality/polish. All items below are required for v1 unless owner explicitly changes scope. Phase acceptance requires every required item in that phase; mark environment-blocked items with an evidence note, not a check.
+Baseline: 840a338, 2026-12-13. P00–P02 acceptance pending. P03 in progress. IDs are stable; do not check an item without linked evidence in [report.md](report.md). Existing code is not equivalent to verified completion. P0 = safety/release blocker; P1 = required functionality/polish. All items below are required for v1 unless owner explicitly changes scope. Phase acceptance requires every required item in that phase; mark environment-blocked items with an evidence note, not a check.
 
 ## P00 — baseline and scope
 - [x] BASE-01 Owner's Mac integration commit 840a338 verified on main.
@@ -99,7 +99,7 @@ Baseline: 840a338, 2026-12-13. P00 manual acceptance pending; P01 implementation
 - [ ] REL-06 Owner approves actual app and screenshots; reviewed merge and v1.0.0 tag after approval only.
 - [ ] P07-GATE Release complete and final report published.
 
-Next: verify BASE-04/05/06 and SCOPE-01/02 on macOS; P00 remains open. Do not check later gates without evidence.
+Next work is P03. SCOPE-01/02 and P00 remain open. Do not check later gates without evidence.
 
 - [ ] ED-12 Independent AppKit gutter E09/E10 owner screenshots confirm visible code + line numbers, new lines and initial syntax colors. Shared implementation promoted to production; production scroll/edit/wrap/resize, live highlighting and tab tests pending.
 
@@ -157,3 +157,5 @@ ED-19 native macOS CI run 49567300472 completed successfully. Owner confirms imm
 ED-21 exact core blob 57a1b9a4e2b544d36b1cd20438107a54e19e913d verified against Linux Swift 6 strict-concurrency probe: 2403 documents, 12018 assertions passed. Native redraw, large-document responsiveness and find/undo retest remain pending.
 
 - [ ] CLEAN-06 Owner 8085 project cleanup hotfix (P05 brought forward): recognizable Icarus executables, IDE zoom/save files, reviewed Icarus waveforms, marked scripts, known generated build files, empty nested output folders; full confirmation preview, open-document protection, no recursive deletion, descriptor-relative no-follow path traversal, identity revalidation and partial results. Disabled unsafe automatic directory retention. 32 focused Linux checks passed; native CI and owner review pending. Complete manifest/retention, external-run coordination and P05 acceptance remain open.
+
+CLEAN-06 session 034 reproduced the native regression and passed both cleanup tests with real Icarus on temporary files. Debug build verified. Confirmation UI, external-run coordination, owner acceptance and CLEAN-01 remain open.

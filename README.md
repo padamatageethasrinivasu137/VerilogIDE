@@ -98,3 +98,11 @@ settings before distributing outside local development.
 ### Native terminal dependency
 
 The terminal uses [SwiftTerm v1.10.1](https://github.com/migueldeicaza/SwiftTerm/tree/5c83a9d214e7354697624c11deb4e488bdcfabad), pinned by commit in the Xcode project. Xcode resolves the package on the first build (network required once; cache reused afterwards). Its MIT license is bundled in the application. The IDE owns PTY launch, ordered I/O and close lifecycle; full-screen programs and terminal behavior still need the P03 Mac acceptance checks. Remote escape sequences are not permitted to write the host clipboard; user-initiated copy/paste remains available.
+
+### Reviewing Clean
+
+Stop simulations and close external tools using the output first. Review each
+path in the confirmation list. Clean permanently removes approved entries.
+Legacy Icarus output can belong to another tool. Cancel if any item should be
+kept. Open files, links, custom settings and unrecognized entries are protected.
+Automatic run pruning remains disabled pending manifest-based ownership.

@@ -2,7 +2,7 @@
 
 **Established:** 2026-12-13  
 **Source baseline:** [840a338](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe) (owner's integrated Mac source).  
-**Status:** P00 implementation in progress.  
+**Status:** CLEAN-06 native regression corrected. Resume P03 on the Mac while earlier acceptance gates remain open. Legacy cleanup always requires individual path review. Keep automatic pruning disabled until CLEAN-01 proves ownership.
 **Authority:** Owner's scope and approved dark workspace reference supplied 2026-12-13. This document governs development; [checklist.md](checklist.md) is the acceptance ledger, [problems.md](problems.md) the defect register, and [report.md](report.md) the session log.
 
 ## 1. Product and non-goals

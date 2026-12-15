@@ -277,8 +277,38 @@ public enum HDLEditing {
         return Edit(range: range, replacement: rewritten + insertion,
                     selection: NSRange(location: range.location + rewritten.utf16.count + ending.utf16.count + nextIndent.utf16.count, length: 0))
     }
-    /// Dedent a completed closing keyword when Space is typed. Waiting for
-    /// a word boundary avoids mistaking the prefix "end" of "endmodule".
+    /// Align a leading closing keyword as soon as its final character is typed.
+    /// The prospective text is examined using the same lexical indentation
+    /// engine as Return/Space. The caller applies one native replacement.
+    /// This is intentionally limited to direct single-character keyboard input.
+    public static func typedCloser(_ character: String, source: String, selection: NSRange) -> Edit? {
+        guard character.utf16.count == 1, identifier(character),
+              selection.length == 0 else { return nil }
+        let ns = source as NSString
+        guard valid(selection, ns.length), ns.length < limit else { return nil }
+        let start = ns.lineRange(for: NSRange(location: selection.location, length: 0)).location
+        let prefix = ns.substring(with: NSRange(location: start, length: selection.location - start))
+        let indent = leading(prefix)
+        let word = String(prefix.dropFirst(indent.count)) + character
+        guard identifier(word), Set(closers.values).union(["join_any", "join_none"]).contains(word) else { return nil }
+        // Do not split an identifier already present after the insertion point.
+        if selection.location < ns.length {
+            let next = ns.character(at: selection.location)
+            if (65...90).contains(next) || (97...122).contains(next) ||
+               (48...57).contains(next) || next == 95 || next == 36 || next >= 128 { return nil }
+        }
+        let prospective = ns.replacingCharacters(in: selection, with: character)
+        let after = NSRange(location: selection.location + 1, length: 0)
+        guard let aligned = closingSpace(source: prospective, selection: after),
+              aligned.range.location == start, aligned.range.length == prefix.utf16.count + 1,
+              aligned.replacement.hasSuffix(" ") else { return nil }
+        let replacement = String(aligned.replacement.dropLast())
+        return Edit(range: NSRange(location: start, length: prefix.utf16.count),
+                    replacement: replacement,
+                    selection: NSRange(location: start + replacement.utf16.count, length: 0))
+    }
+
+    /// Also align a completed closing keyword on Space, including pasted text.
     public static func closingSpace(source: String, selection: NSRange) -> Edit? {
         let ns = source as NSString
         guard valid(selection, ns.length), selection.length == 0, ns.length <= limit else { return nil }

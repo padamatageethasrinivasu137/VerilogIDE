@@ -172,7 +172,9 @@ struct CodeEditor: NSViewRepresentable {
         tv.backgroundColor = .textBackgroundColor
         tv.insertionPointColor = .controlAccentColor
         tv.drawsBackground = true
-        tv.textContainerInset = NSSize(width: 12, height: 12)
+        // Keep the caret close to the gutter so column zero cannot look indented.
+        tv.textContainerInset = NSSize(width: 2, height: 12)
+        tv.textContainer?.lineFragmentPadding = 2
 
         tv.string = text
 
@@ -516,6 +518,15 @@ struct CodeEditor: NSViewRepresentable {
                             self.parent.onDefinition?(name)
                         }
                     }
+                    return nil
+                }
+
+                // Single direct key input only: combine the final letter and
+                // indentation correction in one native edit. Paste/IME/undo
+                // never enter this path.
+                if self.parent.isHDL, !command, !option, let character = event.characters,
+                   let edit = HDLEditing.typedCloser(character, source: textView.string, selection: textView.selectedRange()) {
+                    self.apply(edit, in: textView)
                     return nil
                 }
 
@@ -927,7 +938,7 @@ final class EditorLineGutter: NSView {
             let center = tv.convert(NSPoint(x: 0, y: fragment.midY + origin.y), to: self).y
             let y = center - size.height / 2
             guard y + size.height >= bounds.minY, y <= bounds.maxY else { return }
-            label.draw(at: NSPoint(x: bounds.maxX - size.width - 8, y: y), withAttributes: attrs)
+            label.draw(at: NSPoint(x: bounds.maxX - size.width - 5, y: y), withAttributes: attrs)
         }
         if tv.string.isEmpty {
             drawNumber(1, fragment: NSRect(x: 0, y: 0, width: 0, height: lm.defaultLineHeight(for: tv.font ?? .monospacedSystemFont(ofSize: 13, weight: .regular))))

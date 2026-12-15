@@ -145,3 +145,6 @@ ED-15/16 CI run 49238176466 completed successfully; owner requested continuation
 - [ ] ED-18 Fix native build actor-isolated Find/Replace engine initialization. CI 49280821703 failed at CodeEditor.swift:435:26; 32 core tests and six samples passed. Explicit nonisolated value-only initializer added; engine operations remain MainActor. Linux Swift 5/6 language-mode probe passed; native rebuild pending.
 
 - [ ] ED-19 Resolve all four remaining Find/Replace actor-isolation call sites under the owner SDK. Supersedes ED-18 initializer-only approach. Per-editor engine follows existing synchronous main-queue ownership, enforced at discardCommands/update/render. Focused Swift 5/6 strict concurrency mock passed all four call shapes; intentional off-main mutation rejected. Native build pending.
+
+- [ ] ED-20 Immediate closing-keyword alignment on final direct keystroke; use matching opening block's indentation, preserve cursor and existing suffix; existing Space/Return fallback retained. Regression fixtures added. Owner visual verification pending.
+- [ ] UI-09 Reduce production editor horizontal inset (12 to 2 pt), fragment padding (2 pt), gutter label right padding (8 to 5 pt). Gutter width 48 pt and vertical inset preserved. Native visual verification pending.

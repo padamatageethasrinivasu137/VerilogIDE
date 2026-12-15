@@ -630,4 +630,38 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(EditorSearch.replacingAll("a a", query: "a", replacement: "zz", maximumUTF16: 4))
         XCTAssertNil(EditorSearch.replacingAll(String(repeating: "a", count: 10001), query: "a", replacement: "b"))
     }
+    func testHDLTypedCloserImmediateAlignment() throws {
+        func check(_ source: String, _ letter: String, _ expected: String, caret: Int? = nil) throws {
+            let selection = NSRange(location: caret ?? source.utf16.count, length: 0)
+            let edit = try XCTUnwrap(HDLEditing.typedCloser(letter, source: source, selection: selection))
+            XCTAssertEqual((source as NSString).replacingCharacters(in: edit.range, with: edit.replacement), expected)
+            XCTAssertEqual(edit.selection, NSRange(location: edit.range.location + edit.replacement.utf16.count, length: 0))
+        }
+        // Owner's incomplete module is still lexically alignable.
+        try check("module test(\n    input a,\n    input b,\n    output c\n)\n\n    assign c = a & b\n\n    endmodul", "e",
+                  "module test(\n    input a,\n    input b,\n    output c\n)\n\n    assign c = a & b\n\nendmodule")
+        try check("module m;\n    initial begin\n        en", "d", "module m;\n    initial begin\n    end")
+        try check("    module m;\r\n        endmodul", "e", "    module m;\r\n    endmodule")
+        try check("module m;\n    case (x)\n        endcas", "e", "module m;\n    case (x)\n    endcase")
+        try check("module m;\n    endmodul // comment", "e", "module m;\nendmodule // comment",
+                  caret: "module m;\n    endmodul".utf16.count)
+        let negatives = [
+            ("module m;\n    endmodu", "l"),
+            ("module m;\nendmodule", "x"),
+            ("module m;\n    // endmodul", "e"),
+            ("module m;\n    /* comment\n    endmodul", "e"),
+            ("module m;\n    initial $display(\"text\n    endmodul", "e"),
+            ("module m;\n    \\endmodul", "e"),
+            ("module m;\nendmodul", "e"),
+            ("    endmodul", "e")
+        ]
+        for (source, letter) in negatives {
+            XCTAssertNil(HDLEditing.typedCloser(letter, source: source, selection: NSRange(location: source.utf16.count, length: 0)), source)
+        }
+        let suffix = "module m;\n    endmodul_extra"
+        XCTAssertNil(HDLEditing.typedCloser("e", source: suffix, selection: NSRange(location: "module m;\n    endmodul".utf16.count, length: 0)))
+        let selected = "module m;\n    endmodul"
+        XCTAssertNil(HDLEditing.typedCloser("e", source: selected, selection: NSRange(location: selected.utf16.count - 1, length: 1)))
+        XCTAssertNil(HDLEditing.typedCloser("end", source: selected, selection: NSRange(location: selected.utf16.count, length: 0)))
+    }
 }

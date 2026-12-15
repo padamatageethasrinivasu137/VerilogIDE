@@ -69,15 +69,6 @@ extension AppState {
 
 // MARK: Simulation
 extension AppState {
-    func simulationOptions() -> SimulationOptions {
-        let d = UserDefaults.standard
-        var o = SimulationOptions()
-        o.timeoutSeconds = d.num("simTimeout", 60)
-        o.waveformDir = d.str("waveformDir", "simulation")
-        o.extraFlags = d.str("compilerFlags").split(whereSeparator: \.isWhitespace).map(String.init)
-        return o
-    }
-
     func runSimulation(
         choice: String? = nil,
         dumpPolicy: DumpPolicy = .ask,
@@ -95,6 +86,13 @@ extension AppState {
             return
         }
 
+        simulation.beginPreparation()
+        let settings: SimulationOptions
+        do { settings = try SimulationPreferences.load(for: root).options() }
+        catch { showError("Invalid simulation settings", error.localizedDescription); return }
+        let autoSave = UserDefaults.standard.flag("autoSaveBeforeRun", true)
+        let autoLaunch = UserDefaults.standard.flag("autoLaunchGTKWave", true)
+        waveformIsPrevious = lastVCD != nil
         isBusy = true
         busyLabel = "Simulating"
         cancelRequested = false
@@ -103,13 +101,15 @@ extension AppState {
         Task {
             defer { isBusy = false }
 
-            if UserDefaults.standard.flag("autoSaveBeforeRun", true) {
+            guard !cancelRequested else { statusText = "Stopped."; return }
+            if autoSave {
                 guard saveAll() else { statusText = "Simulation canceled — save failed"; return }
             } else if dirtyCount > 0 {
                 log(.sim, LogLine("Unsaved editor changes are NOT part of this simulation.", .info))
             }
 
             let index = await Task.detached { SourceIndex.build(root: root) }.value
+            guard !cancelRequested else { statusText = "Stopped."; return }
             guard let parsed = index.files[activeFile] else {
                 statusText = "Ready"
                 showError("Active source could not be indexed", "The active file could not be read as part of this project.")
@@ -119,7 +119,7 @@ extension AppState {
             let allTestbenches = TestbenchDetector.candidates(in: index)
             clearLog(.sim)
             log(.sim, LogLine("Indexed \(index.files.count) HDL files and \(allTestbenches.count) testbench candidate(s) in \(root.path)", .info))
-            if allTestbenches.isEmpty {
+            if allTestbenches.isEmpty && (settings.testbenchModule ?? "").isEmpty {
                 statusText = "No testbench detected"
                 bottomTab = .simulation; showBottomPanel = true
                 log(.sim, LogLine("No testbench was detected in the indexed project. Open the enclosing project folder if your testbench lives elsewhere.", .error))
@@ -133,7 +133,15 @@ extension AppState {
             var selectedTB: VerilogModule
             var selectedDUT: VerilogModule?
 
-            if !activeTestbenches.isEmpty {
+            if let top = settings.testbenchModule, !top.isEmpty, choice == nil || choice == top {
+                guard let matches = index.modules[top], matches.count == 1, let explicit = matches.first else {
+                    statusText = "Check simulation settings"
+                    showError("Configured top is missing or ambiguous", "Choose a unique top module in Settings → Simulation.")
+                    return
+                }
+                selectedTB = explicit
+                selectedDUT = nil
+            } else if !activeTestbenches.isEmpty {
                 // The active file is a testbench: resolve its instantiated design modules.
                 if let choice {
                     guard let candidate = activeTestbenches.first(where: {
@@ -254,13 +262,13 @@ extension AppState {
             }
             simulationIndex.finalize()
 
-            var opts = simulationOptions()
+            var opts = settings
             opts.testbenchModule = selectedTB.name
             opts.dumpPolicy = dumpPolicy
 
             do {
                 let plan = try simulation.plan(index: simulationIndex, projectRoot: root, options: opts)
-                await executeSimulation(plan)
+                await executeSimulation(plan, autoLaunch: autoLaunch)
             } catch let e as SimulationError {
                 statusText = "Ready"
                 switch e {
@@ -277,7 +285,7 @@ extension AppState {
         }
     }
 
-    func executeSimulation(_ plan: SimulationPlan) async {
+    func executeSimulation(_ plan: SimulationPlan, autoLaunch: Bool) async {
         let started = Date()
         clearLog(.sim)
         diagnostics.removeAll { $0.source == "iverilog" }
@@ -297,12 +305,13 @@ extension AppState {
         if outcome.failureMarkers > 0 { log(.sim, LogLine("Output contains \(outcome.failureMarkers) line(s) mentioning error/fail/assertion. Review the log.", .info)) }
         if let info = outcome.vcd {
             lastVCD = info
+            waveformIsPrevious = false
             let defaultsOrder = info.orderedVariables.map { $0.id }
             let savedOrder = UserDefaults.standard.stringArray(forKey: "verilogIDE.signalOrder") ?? []
             signalOrder = savedOrder.filter { defaultsOrder.contains($0) } + defaultsOrder.filter { !savedOrder.contains($0) }
             selectedSignals = Set(defaultsOrder)
             statusText = "Simulation finished — waveform ready"
-            if UserDefaults.standard.flag("autoLaunchGTKWave", true) { openWaveform(vcdURL: info.url) }
+            if autoLaunch { openWaveform(vcdURL: info.url) }
         } else { statusText = outcome.vcdProblem ?? "Simulation finished (no waveform requested)" }
     }
 
@@ -343,7 +352,8 @@ extension AppState {
         // macOS 14+ requires cooperative activation rather than the deprecated
         // activateIgnoringOtherApps flag. This does not start another process.
         NSApp.yieldActivation(to: app)
-        return app.activate(options: []) || app.isActive
+        return app.activate(from: .current, options: [.activateAllWindows]) ||
+            app.activate(options: []) || app.isActive
     }
 
     func openWaveform(vcdURL: URL? = nil) {
@@ -374,6 +384,7 @@ extension AppState {
 
                 if lastVCD?.url != url {
                     lastVCD = info
+                    waveformIsPrevious = false
 
                     let defaultsOrder = info.orderedVariables.map { $0.id }
                     let savedOrder = UserDefaults.standard.stringArray(
@@ -387,9 +398,7 @@ extension AppState {
                     selectedSignals = Set(defaultsOrder)
                 }
 
-                let byID = Dictionary(
-                    uniqueKeysWithValues: info.variables.map { ($0.id, $0) }
-                )
+                let byID = Dictionary(info.variables.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
                 let ordered =
                     signalOrder.compactMap { byID[$0] }
@@ -401,24 +410,12 @@ extension AppState {
                     selectedSignals.contains($0.id)
                 }
 
-                let save = url.deletingLastPathComponent()
-                    .appendingPathComponent(
-                        url.deletingPathExtension().lastPathComponent + ".ide.gtkw"
-                    )
-
-                try WaveformManager.writeSaveFile(
-                    vcd: url,
-                    signals: Array(chosen.prefix(400)),
-                    endTime: info.endTime,
-                    timescale: info.timescale,
-                    paneWidth: 900,
-                    to: save
-                )
-
                 // Bring a background viewer forward immediately, even if the
                 // optional reload request eventually times out.
                 let activationRequested = activateWaveformViewer(url)
-                let result = try await waveform.launch(vcd: url, saveFile: save)
+                let result = try await waveform.launch(vcd: url, saveFile: nil,
+                                                       selection: Array(chosen.prefix(400)),
+                                                       endTime: info.endTime, timescale: info.timescale)
                 let message: String
                 switch result {
                 case .running:
@@ -435,7 +432,14 @@ extension AppState {
                 let focusRequested: Bool
                 switch result {
                 case .running, .handedOff, .reloaded, .reusedNeedsManualReload:
-                    focusRequested = activationRequested || activateWaveformViewer(url)
+                    // A request may be accepted while GTKWave is unhiding
+                    // without actually receiving focus. Retry only if the IDE
+                    // still has focus, never after a switch to a third app.
+                    if NSApp.isActive {
+                        focusRequested = activateWaveformViewer(url) || activationRequested
+                    } else {
+                        focusRequested = activationRequested
+                    }
                 case .launchInProgress:
                     focusRequested = activationRequested
                 }

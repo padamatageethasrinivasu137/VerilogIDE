@@ -29,7 +29,8 @@ struct TerminalRegression {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.accessory)
         NSApp.finishLaunching()
-        UserDefaults.standard.setVolatileDomain(["workspaces": [String](), "recentProjects": [String]()],
+        UserDefaults.standard.setVolatileDomain(["workspaces": [String](), "recentProjects": [String](),
+                                                 "autoLaunchGTKWave": false, "autoSaveBeforeRun": true],
                                                 forName: UserDefaults.argumentDomain)
         let app = AppState()
         let manager = app.terminals
@@ -38,6 +39,7 @@ struct TerminalRegression {
             try exercise(manager, root: root)
             try emulator(root)
             try panes(app, root: root)
+            try workspace()
         } catch {
             print("FAIL  \(error)")
             for group in manager.groups {

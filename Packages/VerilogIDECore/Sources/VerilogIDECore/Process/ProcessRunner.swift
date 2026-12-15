@@ -41,7 +41,25 @@ public final class ProcessHandle: @unchecked Sendable {
 private final class Accumulator: @unchecked Sendable {
     private let lock = NSLock()
     private var out = Data(), err = Data()
-    func append(_ d: Data, _ s: OutputStream) { lock.lock(); if s == .stdout { out.append(d) } else { err.append(d) }; lock.unlock() }
+    private var truncated = Set<OutputStream>()
+    private let limit: Int
+    init(limit: Int?) { self.limit = max(0, limit ?? Int.max) }
+
+    // Keep draining both pipes after the capture budget is reached.
+    // Give stderr its own budget so stdout cannot hide compiler diagnostics.
+    func append(_ data: Data, _ stream: OutputStream) -> Data {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !truncated.contains(stream) else { return Data() }
+        let used = stream == .stdout ? out.count : err.count
+        var chunk = data.prefix(limit - used)
+        if chunk.count < data.count {
+            truncated.insert(stream)
+            chunk.append(Data("\n[Output truncated by VerilogIDE]\n".utf8))
+        }
+        if stream == .stdout { out.append(chunk) } else { err.append(chunk) }
+        return chunk
+    }
     var texts: (String, String) { lock.lock(); defer { lock.unlock() }; return (String(decoding: out, as: UTF8.self), String(decoding: err, as: UTF8.self)) }
 }
 
@@ -53,6 +71,7 @@ public enum ProcessRunner {
                            environment: [String: String]? = nil,
                            timeout: TimeInterval? = nil,
                            handle: ProcessHandle? = nil,
+                           captureLimit: Int? = nil,
                            onOutput: (@Sendable (OutputStream, String) -> Void)? = nil) async -> ProcessResult {
         await withCheckedContinuation { (cont: CheckedContinuation<ProcessResult, Never>) in
             let process = Process()
@@ -67,7 +86,7 @@ public enum ProcessRunner {
             let outPipe = Pipe(), errPipe = Pipe()
             process.standardOutput = outPipe; process.standardError = errPipe
 
-            let acc = Accumulator()
+            let acc = Accumulator(limit: captureLimit)
             let timedOut = Locked(false)
             let start = Date()
             let h = handle ?? ProcessHandle()
@@ -76,8 +95,8 @@ public enum ProcessRunner {
                 pipe.fileHandleForReading.readabilityHandler = { fh in
                     let d = fh.availableData
                     if d.isEmpty { fh.readabilityHandler = nil; return }
-                    acc.append(d, stream)
-                    onOutput?(stream, String(decoding: d, as: UTF8.self))
+                    let captured = acc.append(d, stream)
+                    if !captured.isEmpty { onOutput?(stream, String(decoding: captured, as: UTF8.self)) }
                 }
             }
             wire(outPipe, .stdout); wire(errPipe, .stderr)
@@ -86,13 +105,23 @@ public enum ProcessRunner {
                 for (pipe, stream) in [(outPipe, OutputStream.stdout), (errPipe, OutputStream.stderr)] {
                     pipe.fileHandleForReading.readabilityHandler = nil
                     let rest = pipe.fileHandleForReading.readDataToEndOfFile()
-                    if !rest.isEmpty { acc.append(rest, stream); onOutput?(stream, String(decoding: rest, as: UTF8.self)) }
+                    let captured = acc.append(rest, stream)
+                    if !captured.isEmpty { onOutput?(stream, String(decoding: captured, as: UTF8.self)) }
                 }
                 let (o, e) = acc.texts
                 let to = timedOut.get
                 cont.resume(returning: ProcessResult(exitCode: p.terminationStatus, stdout: o, stderr: e,
                                                      duration: Date().timeIntervalSince(start),
                                                      timedOut: to, cancelled: h.wasCancelled && !to))
+            }
+            if h.wasCancelled {
+                outPipe.fileHandleForReading.readabilityHandler = nil
+                errPipe.fileHandleForReading.readabilityHandler = nil
+                try? outPipe.fileHandleForWriting.close()
+                try? errPipe.fileHandleForWriting.close()
+                cont.resume(returning: ProcessResult(exitCode: -1, stdout: "", stderr: "",
+                                                     duration: 0, timedOut: false, cancelled: true))
+                return
             }
             h.attach(process)
             do {

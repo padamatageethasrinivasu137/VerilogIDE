@@ -17,7 +17,7 @@ while IFS= read -r file; do
 done < "$objects/VerilogIDE.SwiftFileList"
 swiftc -parse-as-library -swift-version 5 -module-cache-path "$derived/ModuleCache.noindex" \
   -I "$products" "$products/SwiftTerm.o" "$products/VerilogIDECore.o" \
-  "${sources[@]}" Scripts/TerminalRegression.swift -o "$scratch/probe"
+  "${sources[@]}" Scripts/TerminalRegression.swift Scripts/WorkspaceRegression.swift -o "$scratch/probe"
 mkdir "$scratch/home" "$scratch/second"
 HOME="$scratch/home" ZDOTDIR="$scratch/home" HISTFILE=/dev/null \
   PYTHON_HISTORY=/dev/null "$scratch/probe" "$scratch"

@@ -91,7 +91,7 @@ public enum WaveformError: LocalizedError {
         case .empty(let u): return "Waveform file is empty: \(u.lastPathComponent)"
         case .notVCD(let u): return "\(u.lastPathComponent) is not a valid VCD file (no $enddefinitions section)."
         case .noVariables(let u): return "\(u.lastPathComponent) declares no signals. Check that $dumpvars names the testbench module."
-        case .noData(let u): return "\(u.lastPathComponent) has a header but no value changes. The simulation may have ended at time 0."
+        case .noData(let u): return "\(u.lastPathComponent) has a header but no valid timestamp records."
         case .gtkwaveMissing: return "GTKWave is not installed or its path is not configured. The simulation itself succeeded; open the VCD later with Open Waveform."
         case .launchFailed(let m): return "GTKWave failed to launch: \(m)"
         }
@@ -162,7 +162,7 @@ public final class WaveformManager: @unchecked Sendable {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var carry = ""
-        var last: UInt64 = 0
+        var last: UInt64?
         while true {
             let data = try handle.read(upToCount: 1024 * 1024) ?? Data()
             if data.isEmpty { break }
@@ -172,15 +172,15 @@ public final class WaveformManager: @unchecked Sendable {
             for rawLine in lines {
                 let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
                 if line.first == "#", let tick = UInt64(line.dropFirst()) {
-                    last = max(last, tick)
+                    last = max(last ?? 0, tick)
                 }
             }
         }
         let finalLine = carry.trimmingCharacters(in: .whitespacesAndNewlines)
         if finalLine.first == "#", let tick = UInt64(finalLine.dropFirst()) {
-            last = max(last, tick)
+            last = max(last ?? 0, tick)
         }
-        guard last > 0 else { throw WaveformError.noData(url) }
+        guard let last else { throw WaveformError.noData(url) }
         return last
     }
 
@@ -306,7 +306,8 @@ public final class WaveformManager: @unchecked Sendable {
     /// Request a viewer launch, retaining bounded startup diagnostics. Neither
     /// a running process nor a successful launcher handoff proves a GUI is visible.
     @discardableResult
-    public func launch(vcd: URL, saveFile: URL?) async throws -> WaveformLaunchResult {
+    public func launch(vcd: URL, saveFile: URL?, selection: [VCDVariable]? = nil,
+                       endTime: UInt64 = 0, timescale: String? = nil) async throws -> WaveformLaunchResult {
         guard let exe = locator.locate(.gtkwave) else { throw WaveformError.gtkwaveMissing }
         let fm = FileManager.default
         guard fm.fileExists(atPath: vcd.path) else { throw WaveformError.missing(vcd) }
@@ -338,9 +339,18 @@ public final class WaveformManager: @unchecked Sendable {
         let process = Process()
         // Use documented short options, not the invalid single-dash long "-rcfile".
         var arguments = ["-f", vcd.path]
-        if let saveFile {
+        // Keep generated configuration in the viewer's private directory.
+        // Never overwrite a user's adjacent .ide.gtkw or .gtkwaverc file.
+        var configuration = saveFile
+        if let selection {
+            let generated = control.appendingPathComponent("signals.gtkw")
+            try Self.writeSaveFile(vcd: vcd, signals: selection, endTime: endTime,
+                                   timescale: timescale, to: generated)
+            configuration = generated
+        }
+        if let saveFile = configuration {
             arguments += ["-a", saveFile.path]
-            let rcFile = saveFile.deletingPathExtension().appendingPathExtension("gtkwaverc")
+            let rcFile = control.appendingPathComponent("zoom.gtkwaverc")
             do {
                 try "do_initial_zoom_fit 1\nzoom_base 2.0\n".write(to: rcFile, atomically: true, encoding: .utf8)
             } catch {

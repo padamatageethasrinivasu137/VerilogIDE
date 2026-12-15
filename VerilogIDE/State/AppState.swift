@@ -49,6 +49,7 @@ final class AppState: ObservableObject {
     @Published var diagnostics: [Diagnostic] = []
     @Published var logs: [LogChannel: [LogLine]] = [:]
     @Published var lastVCD: VCDInfo?
+    @Published var waveformIsPrevious = false
     @Published var isOpeningWaveform = false
     @Published var selectedSignals: Set<String> = []
     @Published var signalOrder: [String] = []
@@ -826,7 +827,7 @@ final class AppState: ObservableObject {
             statusText = "No project is open"
             return
         }
-        let configured = simulationOptions().waveformDir
+        let configured = SimulationPreferences.load(for: root).waveformDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
         let output = configured.hasPrefix("/") ? URL(fileURLWithPath: configured) : root.appendingPathComponent(configured)
         do {
             let preview = try SimulationCleanup.preview(root: root, waveformDirectory: output, protecting: tabs.map(\.url))
@@ -860,7 +861,7 @@ final class AppState: ObservableObject {
             // execute the preview against a different active project/run.
             guard !isBusy, !isOpeningWaveform,
                   activeSimulationProjectRoot?.resolvingSymlinksInPath().standardizedFileURL.path == preview.root.path,
-                  simulationOptions().waveformDir == configured else {
+                  SimulationPreferences.load(for: root).waveformDirectory.trimmingCharacters(in: .whitespacesAndNewlines) == configured else {
                 showError("Clean cancelled", "The project or simulation settings changed. Open Clean again.")
                 return
             }

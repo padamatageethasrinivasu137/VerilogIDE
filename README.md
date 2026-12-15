@@ -99,6 +99,27 @@ settings before distributing outside local development.
 
 The terminal uses [SwiftTerm v1.10.1](https://github.com/migueldeicaza/SwiftTerm/tree/5c83a9d214e7354697624c11deb4e488bdcfabad), pinned by commit in the Xcode project. Xcode resolves the package on the first build (network required once; cache reused afterwards). Its MIT license is bundled in the application. The IDE owns PTY launch, ordered I/O and close lifecycle; the native regression exercises full-screen programs and interactive input. See [the regression instructions](INTEGRATION_NOTES.md#native-verification). Remote escape sequences are not permitted to write the host clipboard; user-initiated copy/paste remains available.
 
+### Running a simulation
+
+Open a source or testbench and check the project path in Settings →
+Simulation. Choose **Save for Project** to store local overrides or **Use
+Defaults** to remove them. With no project open, use **Save Defaults**.
+Leave Top module and Ordered sources blank for automatic detection. To override
+the order, list the files in compiler order, including the testbench.
+Quote paths with spaces, for example `"rtl files/adder.sv" tb/adder_tb.sv`.
+Use `DEBUG WIDTH=8` for defines. These fields do no shell expansion.
+
+Run trusted code only. Use a single literal relative `$dumpfile` path without
+`..`. The runtime starts in a fresh sibling of the output folder. With the
+default layout, `../programs/data.hex` still works. Files stored directly
+in `simulation/` are absent from that fresh directory. Check the Simulation
+log for extra files retained under the run's build directory.
+
+The IDE validates a new waveform before publishing it. If the target already
+exists and ownership cannot be verified, look for `wave-<run>.vcd` in the
+same folder. **Previous** marks results from an earlier run. If GTKWave
+doesn't confirm a refresh, use **Reload Waveform** in GTKWave.
+
 ### Reviewing Clean
 
 Stop simulations and close external tools using the output first. Review each

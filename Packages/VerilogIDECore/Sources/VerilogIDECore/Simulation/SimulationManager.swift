@@ -7,6 +7,7 @@ public struct SimulationOptions: Sendable {
     public var languageStandard = "2012"
     public var includeDirs: [String] = []
     public var defines: [String] = []          // "NAME" or "NAME=VALUE"
+    public var orderedSources: [String] = []
     public var extraFlags: [String] = []
     public var timeoutSeconds: TimeInterval = 60
     public var dumpPolicy: DumpPolicy = .ask
@@ -78,6 +79,8 @@ public final class SimulationManager: @unchecked Sendable {
     private let lock = NSLock()
     private var current: ProcessHandle?
     private var stopRequested = false
+    private var executing = false
+    private var published: [String: SimulationOutput.Receipt] = [:]
     public init(locator: ToolLocator = .shared) { self.locator = locator }
 
     // MARK: Planning (pure; no disk writes)
@@ -96,11 +99,36 @@ public final class SimulationManager: @unchecked Sendable {
         else { tb = candidates[0].module }
 
         guard let deps = index.dependencies(of: tb.name) else { throw SimulationError.testbenchNotFound(tb.name) }
-        var warnings = deps.warnings
-
         let root = projectRoot.standardizedFileURL
-        let simDir: URL = options.waveformDir.hasPrefix("/") ? URL(fileURLWithPath: options.waveformDir)
-                                                              : root.appendingPathComponent(options.waveformDir)
+        let sources: [URL]
+        var warnings: [String]
+        if options.orderedSources.isEmpty {
+            sources = deps.files
+            warnings = deps.warnings
+        } else {
+            sources = try options.orderedSources.map { path in
+                let file = (path.hasPrefix("/") ? URL(fileURLWithPath: path) : root.appendingPathComponent(path)).standardizedFileURL
+                guard DocumentSafety.contains(root, file), SourceIndex.compileExtensions.contains(file.pathExtension.lowercased()),
+                      try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                    throw SimulationError.ioError("Invalid ordered simulation source: \(path)")
+                }
+                return file
+            }
+            let paths = sources.map { $0.resolvingSymlinksInPath().path }
+            guard Set(paths).count == sources.count, paths.contains(tb.file.resolvingSymlinksInPath().path) else {
+                throw SimulationError.ioError("List each source once, including the selected testbench.")
+            }
+            warnings = []
+        }
+        let simDir = (options.waveformDir.hasPrefix("/") ? URL(fileURLWithPath: options.waveformDir)
+                                                        : root.appendingPathComponent(options.waveformDir)).standardizedFileURL
+        guard simDir.path.hasPrefix(root.path + "/"),
+              !options.waveformDir.split(separator: "/").contains("..") else {
+            throw SimulationError.ioError("Use a waveform directory within this project.")
+        }
+        guard !options.extraFlags.contains(where: { $0.hasPrefix("-o") || $0.hasPrefix("-f") || $0.hasPrefix("-c") }) else {
+            throw SimulationError.ioError("Compiler output and file lists are managed by the IDE. Remove -o, -f or -c from extra flags.")
+        }
         func isInsideProject(_ candidate: URL) -> Bool {
             let projectPath = root.resolvingSymlinksInPath().standardizedFileURL.path
             let candidatePath = candidate.resolvingSymlinksInPath().standardizedFileURL.path
@@ -119,8 +147,19 @@ public final class SimulationManager: @unchecked Sendable {
         // Waveform handling: never touch the user's testbench; use a generated wrapper when dumping is missing.
         var wrapperFile: URL?, wrapperSource: String?
         var expected: URL?
+        // A dynamic or second dump path cannot be safely redirected by
+        // changing the working directory. Never guess an output filename.
+        if tb.hasDumpfile {
+            guard let name = tb.dumpfileName, !name.hasPrefix("/"),
+                  name.split(separator: "/", omittingEmptySubsequences: false).allSatisfy({ $0 == "." || DocumentSafety.validName(String($0)) }),
+                  name.split(separator: "/").last != ".",
+                  tb.body.components(separatedBy: "$dumpfile").count == 2,
+                  tb.body.range(of: #"\$dumpfile\s*\(\s*"[^"]+"\s*\)"#, options: .regularExpression) != nil else {
+                throw SimulationError.ioError("Use one literal relative $dumpfile path without parent traversal.")
+            }
+        }
         let declaresDump = tb.hasDumpfile && tb.hasDumpvars
-        func vcdPath(_ name: String) -> URL { name.hasPrefix("/") ? URL(fileURLWithPath: name) : simDir.appendingPathComponent(name) }
+        func vcdPath(_ name: String) -> URL { simDir.appendingPathComponent(name).standardizedFileURL }
         if declaresDump { expected = vcdPath(tb.dumpfileName ?? "dump.vcd") }
         else {
             switch options.dumpPolicy {
@@ -130,7 +169,7 @@ public final class SimulationManager: @unchecked Sendable {
                 let target = vcdPath(tb.dumpfileName ?? "waveform.vcd")
                 expected = target
                 wrapperFile = buildDir.appendingPathComponent("__ide_wave_dump.v")
-                let escapedTargetPath = target.path
+                let escapedTargetPath = (tb.dumpfileName ?? "waveform.vcd")
                     .replacingOccurrences(of: "\\", with: "\\\\")
                     .replacingOccurrences(of: "\"", with: "\\\"")
                 wrapperSource = """
@@ -153,7 +192,7 @@ public final class SimulationManager: @unchecked Sendable {
             guard outputPath.hasPrefix(simulationPath + "/") else {
                 throw SimulationError.ioError("The testbench waveform path must resolve inside the configured waveform directory so Clean can remove it safely. Update $dumpfile or the waveform directory before running.")
             }
-            if deps.files.contains(where: { $0.resolvingSymlinksInPath().standardizedFileURL.path == outputPath }) {
+            if sources.contains(where: { $0.resolvingSymlinksInPath().standardizedFileURL.path == outputPath }) {
                 throw SimulationError.ioError("The waveform output path points to a Verilog source file. Simulation was stopped to protect project sources.")
             }
         }
@@ -161,16 +200,16 @@ public final class SimulationManager: @unchecked Sendable {
         var args = ["-g\(options.languageStandard)", "-s", tb.name]
         if wrapperFile != nil { args += ["-s", "__ide_wave_dump"] }
         args += ["-o", vvpFile.path]
-        var inc: [String] = deps.includeDirs.map { relativePath($0, to: root) }
-        inc += options.includeDirs
+        var inc = options.includeDirs + deps.includeDirs.map { relativePath($0, to: root) }
+        inc += sources.map { $0.deletingLastPathComponent().path }
         var seen = Set<String>()
         for d in inc where seen.insert(d).inserted { args += ["-I", d] }
         for d in options.defines { args += ["-D", d] }
         args += options.extraFlags
         if let w = wrapperFile { args.append(w.path) }
-        args += deps.files.map { relativePath($0, to: root) }
+        args += sources.map { $0.path }
 
-        return SimulationPlan(projectRoot: root, testbench: tb, sourceFiles: deps.files, iverilog: iverilog, vvp: vvp,
+        return SimulationPlan(projectRoot: root, testbench: tb, sourceFiles: sources, iverilog: iverilog, vvp: vvp,
                               buildDir: buildDir, simulationDir: simDir, vvpFile: vvpFile, expectedVCD: expected,
                               wrapperFile: wrapperFile, wrapperSource: wrapperSource, compileArguments: args,
                               runArguments: ["-n", vvpFile.path], timeout: options.timeoutSeconds, warnings: warnings)
@@ -183,6 +222,12 @@ public final class SimulationManager: @unchecked Sendable {
 
     // MARK: Execution
 
+    /// Begin a new UI request before indexing. A Stop received during
+    /// preparation must survive the handoff to execute.
+    public func beginPreparation() {
+        lock.withLock { if !executing { stopRequested = false } }
+    }
+
     public func stop() {
         lock.lock(); stopRequested = true; let h = current; lock.unlock()
         h?.terminate()
@@ -194,10 +239,6 @@ public final class SimulationManager: @unchecked Sendable {
     }
 
     public func execute(_ plan: SimulationPlan, onLog: @escaping @Sendable (LogLine) -> Void) async -> SimulationOutcome {
-        lock.withLock {
-            stopRequested = false
-        }
-        defer { _ = setCurrent(nil) }
         let start = Date()
         let fm = FileManager.default
         func fail(_ summary: String, compile: Int32 = 0, run: Int32? = nil, diags: [Diagnostic] = [],
@@ -206,10 +247,16 @@ public final class SimulationManager: @unchecked Sendable {
                               duration: Date().timeIntervalSince(start), diagnostics: diags, vcd: nil, vcdProblem: nil,
                               failureMarkers: 0, summary: summary)
         }
+        guard lock.withLock({ if executing { return false }; executing = true; return true }) else {
+            return fail("A simulation is already running.")
+        }
+        defer { lock.withLock { current = nil; executing = false; stopRequested = false } }
+        if lock.withLock({ stopRequested }) { return fail("Stopped.", cancelled: true) }
         do {
-            try fm.createDirectory(at: plan.buildDir, withIntermediateDirectories: true)
-            try fm.createDirectory(at: plan.simulationDir, withIntermediateDirectories: true)
-            if let w = plan.wrapperFile, let src = plan.wrapperSource { try src.write(to: w, atomically: true, encoding: .utf8) }
+            try SimulationOutput.prepareBuild(plan)
+            if let w = plan.wrapperFile, let src = plan.wrapperSource {
+                try Data(src.utf8).write(to: w, options: .withoutOverwriting)
+            }
         } catch { return fail("Could not prepare build directory: \(error.localizedDescription)") }
 
         for w in plan.warnings { onLog(LogLine("⚠︎ \(w)", .info)) }
@@ -219,39 +266,43 @@ public final class SimulationManager: @unchecked Sendable {
         let ch = ProcessHandle()
         if setCurrent(ch) { return fail("Stopped.", cancelled: true) }
         let compile = await ProcessRunner.run(executable: plan.iverilog, arguments: plan.compileArguments, cwd: plan.projectRoot,
-                                              timeout: 120, handle: ch) { stream, text in
+                                              timeout: 120, handle: ch, captureLimit: 4 * 1024 * 1024) { stream, text in
             onLog(LogLine(text.trimmingCharacters(in: .newlines), stream == .stderr ? .error : .output))
         }
         let diags = DiagnosticParser.parseIcarus(compile.stderr + "\n" + compile.stdout, baseDir: plan.projectRoot)
-        if compile.cancelled { return fail("Stopped.", compile: compile.exitCode, diags: diags, cancelled: true) }
+        if compile.timedOut { return fail("Compilation timed out.", compile: compile.exitCode, diags: diags, timedOut: true) }
+        if compile.cancelled || lock.withLock({ stopRequested }) { return fail("Stopped.", compile: compile.exitCode, diags: diags, cancelled: true) }
         if compile.exitCode != 0 || !fm.fileExists(atPath: plan.vvpFile.path) {
             onLog(LogLine("Compilation failed (exit \(compile.exitCode)). GTKWave was not launched.", .error))
             return fail("Compilation failed", compile: compile.exitCode, diags: diags)
         }
         onLog(LogLine("Compiled in \(String(format: "%.2f", compile.duration)) s", .success))
 
-        // Remove the previous waveform only after compilation succeeds. A compile error
-        // must not destroy the last valid waveform from an earlier run.
-        if let v = plan.expectedVCD, fm.fileExists(atPath: v.path) {
-            do { try fm.removeItem(at: v) }
-            catch { return fail("Could not replace the previous waveform: \(error.localizedDescription)", compile: compile.exitCode, diags: diags) }
-        }
+        let output: SimulationOutput
+        do { output = try SimulationOutput(plan) }
+        catch { return fail("Cannot isolate simulation output: \(error.localizedDescription)", diags: diags) }
+        defer { output.finish(onLog: onLog) }
 
         // 2. Run
-        onLog(LogLine("$ " + displayCommand(plan.vvp, plan.runArguments) + "   (cwd: \(plan.simulationDir.path))", .command))
+        onLog(LogLine("$ " + displayCommand(plan.vvp, plan.runArguments) + "   (cwd: \(output.workingDirectory.path))", .command))
         let rh = ProcessHandle()
         if setCurrent(rh) { return fail("Stopped.", compile: 0, cancelled: true) }
         let markers = Locked(0)
-        let run = await ProcessRunner.run(executable: plan.vvp, arguments: plan.runArguments, cwd: plan.simulationDir,
-                                          timeout: plan.timeout, handle: rh) { stream, text in
+        let lines = Locked(0)
+        let run = await ProcessRunner.run(executable: plan.vvp, arguments: plan.runArguments, cwd: output.workingDirectory,
+                                          timeout: plan.timeout, handle: rh, captureLimit: 4 * 1024 * 1024) { stream, text in
             for line in text.split(whereSeparator: \.isNewline) {
+                let count = lines.with { $0 += 1; return $0 }
+                if count > 5000 {
+                    if count == 5001 { onLog(LogLine("Live output limited to 5,000 lines. Later messages and assertion markers may be omitted.", .info)) }
+                    break
+                }
                 let s = String(line)
                 if s.range(of: #"(?i)\b(error|fail(ed|ure)?|assertion)\b"#, options: .regularExpression) != nil { markers.with { $0 += 1 } }
                 onLog(LogLine(s, stream == .stderr ? .error : .output))
             }
         }
-        _ = setCurrent(nil)
-        if run.cancelled { return fail("Stopped.", run: run.exitCode, diags: diags, cancelled: true) }
+        if setCurrent(nil) || run.cancelled { return fail("Stopped.", run: run.exitCode, diags: diags, cancelled: true) }
         if run.timedOut {
             onLog(LogLine("Simulation exceeded the \(Int(plan.timeout)) s timeout and was terminated. Does the testbench call $finish?", .error))
             return fail("Timed out after \(Int(plan.timeout)) s", run: run.exitCode, diags: diags, timedOut: true)
@@ -265,12 +316,22 @@ public final class SimulationManager: @unchecked Sendable {
         var info: VCDInfo?, problem: String?
         if let v = plan.expectedVCD {
             do {
-                if let m = (try? fm.attributesOfItem(atPath: v.path))?[.modificationDate] as? Date, m < start.addingTimeInterval(-1) {
-                    throw WaveformError.missing(v)   // older than this run ⇒ stale
+                let key = v.standardizedFileURL.path
+                let (publishedInfo, receipt) = try output.publish(previous: published[key]) {
+                    self.lock.withLock { self.stopRequested }
                 }
-                info = try WaveformManager.inspect(v)
-                onLog(LogLine("Waveform: \(v.path) (\(info!.variables.count) signals, \(info!.bytes) bytes)", .success))
-            } catch { problem = error.localizedDescription; onLog(LogLine(problem!, .error)) }
+                published[key] = receipt
+                info = publishedInfo
+                if publishedInfo.url.path != v.path {
+                    onLog(LogLine("Preserved existing \(v.path). Using a separate output file.", .info))
+                }
+                onLog(LogLine("Waveform: \(publishedInfo.url.path) (\(publishedInfo.variables.count) signals, \(publishedInfo.bytes) bytes)", .success))
+            } catch is CancellationError {
+                return fail("Stopped.", run: run.exitCode, diags: diags, cancelled: true)
+            } catch {
+                problem = error.localizedDescription
+                onLog(LogLine(error.localizedDescription, .error))
+            }
         }
         // Retention is explicit via the reviewed cleanup service. Do not
         // recursively prune unverified directories in a user's workspace.

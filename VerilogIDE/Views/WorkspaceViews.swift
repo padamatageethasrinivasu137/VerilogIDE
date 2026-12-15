@@ -769,7 +769,7 @@ struct SimulationPanel: View {
                 Image(systemName: app.isBusy && app.busyLabel == "Simulating" ? "hourglass" : "checkmark.circle").foregroundStyle(.secondary)
                 Text(app.statusText).font(.callout)
                 Spacer()
-                if let v = app.lastVCD { Text("\(v.url.lastPathComponent) · \(v.variables.count) signals · \(ByteCountFormatter.string(fromByteCount: Int64(v.bytes), countStyle: .file))").font(.caption).foregroundStyle(.secondary)
+                if let v = app.lastVCD { Text((app.waveformIsPrevious ? "Previous · " : "") + "\(v.url.lastPathComponent) · \(v.variables.count) signals · \(ByteCountFormatter.string(fromByteCount: Int64(v.bytes), countStyle: .file))").font(.caption).foregroundStyle(.secondary)
                     Button("Open in GTKWave") { app.openWaveform() }.controlSize(.small) }
                 Button("Copy All") {
                     let content = (app.logs[.sim] ?? [])
@@ -818,14 +818,14 @@ struct SignalsPanel: View {
         let base = parsed.filter { preferredByName[$0.name]?.id == $0.id }
 
         guard !app.signalOrder.isEmpty else { return base }
-        let byID = Dictionary(uniqueKeysWithValues: base.map { ($0.id, $0) })
+        let byID = Dictionary(base.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return app.signalOrder.compactMap { byID[$0] } + base.filter { !app.signalOrder.contains($0.id) }
     }
     var body: some View {
         if app.lastVCD != nil {
             VStack(spacing: 0) {
                 PanelToolbar {
-                    Text("Signal order").font(.callout.weight(.semibold))
+                    Text(app.waveformIsPrevious ? "Previous waveform" : "Signal order").font(.callout.weight(.semibold))
                         .help("Clock → Reset → Control → Inputs → Outputs")
                     Spacer()
                     Button(editingOrder ? "Done" : "Reorder") { editingOrder.toggle() }.controlSize(.small)

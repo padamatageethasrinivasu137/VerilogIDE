@@ -1,0 +1,141 @@
+import AppKit
+import VerilogIDECore
+
+extension TerminalRegression {
+    /// Exercise the real app coordinator and NSAlert on a new private project.
+    static func workspace() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("Workspace \(UUID())", isDirectory: true).standardizedFileURL
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+        let app = AppState()
+        app.roots = [root]
+        let file = root.appendingPathComponent("tb/top_tb.sv")
+        let original = Data(#"module top_tb; reg a; initial begin $dumpfile("wave.vcd"); $dumpvars(0,top_tb); a=0; #1 a=1; #2 $finish; end endmodule"#.utf8)
+        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: false)
+        try original.write(to: file)
+        app.openFile(file)
+        guard app.activeSimulationProjectRoot?.standardizedFileURL.path == root.path,
+              let tab = app.activeTab else { throw Failure(check: "fixture project identity") }
+        app.runSimulation()
+        app.cleanProjectArtifacts()
+        try check("Clean blocked while busy", app.alert?.title == "Clean unavailable")
+        app.alert = nil
+        try wait("AppState executes Icarus") { !app.isBusy }
+        guard let wave = app.lastVCD?.url, wave.path == root.appendingPathComponent("simulation/wave.vcd").path,
+              !app.isOpeningWaveform else { throw Failure(check: app.statusText) }
+        if ProcessInfo.processInfo.environment["VERIFY_GTKWAVE"] == "1" {
+            try verifyViewer(app, wave: wave)
+        }
+        let bytes = try Data(contentsOf: wave)
+        let unknown = wave.deletingLastPathComponent().appendingPathComponent("notes.txt")
+        try Data("keep".utf8).write(to: unknown)
+        let history = app.history.count
+        tab.text += "\n// unsaved"
+        try Data("// outside change".utf8).write(to: file)
+        app.runSimulation()
+        try wait("failed save aborts Run") { !app.isBusy && app.alert?.title == "Save failed" }
+        try check("prior waveform labelled and preserved", app.waveformIsPrevious && app.history.count == history &&
+                  (try? Data(contentsOf: wave)) == bytes)
+        tab.text = tab.savedText
+        try original.write(to: file)
+        app.alert = nil
+
+        // A modal loop services timers. Only accept a reviewed preview for
+        // the exact fresh project and a list that excludes the sentinel.
+        func clean(confirm: Bool) throws {
+            @MainActor final class Review { var inspected = false }
+            let review = Review()
+            let timer = Timer(timeInterval: 0.2, repeats: false) { _ in
+                MainActor.assumeIsolated {
+                    func descendants(_ view: NSView) -> [NSView] {
+                        [view] + view.subviews.flatMap(descendants)
+                    }
+                    guard let content = NSApp.modalWindow?.contentView else { NSApp.abortModal(); return }
+                    let views = descendants(content)
+                    let paths = views.compactMap { ($0 as? NSTextView)?.string }.joined(separator: "\n")
+                    let labels = views.compactMap { ($0 as? NSTextField)?.stringValue }.joined(separator: "\n")
+                    guard labels.contains(root.resolvingSymlinksInPath().path),
+                          paths.contains("simulation/wave.vcd"), !paths.contains("notes.txt"),
+                          !paths.contains("top_tb.sv"), views.contains(where: { $0 is NSScrollView }),
+                          let button = views.compactMap({ $0 as? NSButton }).first(where: {
+                              confirm ? $0.title.hasPrefix("Clean ") : $0.title == "Cancel"
+                          }) else { NSApp.abortModal(); return }
+                    review.inspected = true
+                    button.performClick(nil)
+                }
+            }
+            RunLoop.main.add(timer, forMode: .modalPanel)
+            app.cleanProjectArtifacts()
+            timer.invalidate()
+            try check("scrollable Clean preview reviewed", review.inspected)
+        }
+        try clean(confirm: false)
+        try check("native Cancel preserves waveform", (try? Data(contentsOf: wave)) == bytes && app.lastVCD != nil)
+        try clean(confirm: true)
+        try check("native Clean resets waveform and preserves source and history",
+                  !fm.fileExists(atPath: wave.path) && app.lastVCD == nil && app.selectedSignals.isEmpty &&
+                  app.history.count == history && (try? Data(contentsOf: file)) == original &&
+                  (try? Data(contentsOf: unknown)) == Data("keep".utf8))
+        app.cleanProjectArtifacts()
+        try check("repeated Clean", app.alert?.title == "Nothing to clean")
+    }
+
+    private static func verifyViewer(_ app: AppState, wave: URL) throws {
+        let files = ["wave.ide.gtkw", "wave.ide.gtkwaverc"].map { wave.deletingLastPathComponent().appendingPathComponent($0) }
+        let sentinel = Data("owner configuration".utf8)
+        for file in files { try sentinel.write(to: file, options: .withoutOverwriting) }
+        app.openWaveform(vcdURL: wave)
+        try wait("GTKWave launch completed") { !app.isOpeningWaveform }
+        guard let pid = app.waveform.viewerProcessIdentifier(for: wave),
+              let viewer = NSRunningApplication(processIdentifier: pid),
+              viewer.executableURL?.lastPathComponent.lowercased() == "gtkwave" else {
+            throw Failure(check: app.alert?.message ?? "GTKWave did not register a live app")
+        }
+        // Only close a direct child of this probe. Never signal by process name.
+        let ps = Process()
+        ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+        ps.arguments = ["-p", String(pid), "-o", "ppid="]
+        let pipe = Pipe()
+        ps.standardOutput = pipe
+        try ps.run()
+        ps.waitUntilExit()
+        let parent = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        guard Int32(parent.trimmingCharacters(in: .whitespacesAndNewlines)) == getpid() else {
+            throw Failure(check: "Viewer ownership not confirmed")
+        }
+        defer { if !viewer.isTerminated { viewer.terminate() } }
+        let previous = try wave.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+        app.runSimulation()
+        try wait("Icarus rerun with viewer open") { !app.isBusy }
+        let replacement = try wave.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+        try check("fresh waveform at same URL", app.lastVCD?.url == wave && !app.waveformIsPrevious &&
+                  previous != nil && replacement != nil && previous?.isEqual(replacement) == false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 100),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.title = "VerilogIDE viewer focus test"
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        viewer.hide()
+        try wait("test viewer hidden") { viewer.isHidden && !viewer.isActive }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        try wait("IDE key window before reuse") { window.isKeyWindow && NSApp.isActive && !viewer.isActive }
+        app.openWaveform(vcdURL: wave)
+        do {
+            try wait("GTKWave active after reuse") {
+                viewer.isActive && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+            }
+        } catch {
+            print("Frontmost check: probe active=\(NSApp.isActive), viewer hidden=\(viewer.isHidden), active=\(viewer.isActive), frontmost=\(NSWorkspace.shared.frontmostApplication?.processIdentifier == pid)")
+            print(app.logs[.sim]?.last?.text ?? "No viewer message")
+            throw error
+        }
+        try wait("GTKWave reuse completed") { !app.isOpeningWaveform }
+        try check("same live viewer", app.waveform.viewerProcessIdentifier(for: wave) == pid && !viewer.isTerminated)
+        try check("custom GTKWave files unchanged", files.allSatisfy { (try? Data(contentsOf: $0)) == sentinel })
+        print(app.logs[.sim]?.last?.text ?? "No viewer message")
+        viewer.terminate()
+        try wait("test viewer exited") { viewer.isTerminated }
+    }
+}

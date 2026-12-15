@@ -357,7 +357,6 @@ struct ToolchainSheet: View {
 struct SettingsView: View {
     @EnvironmentObject var app: AppState
     @AppStorage("defaultProjectDir") private var projectDir = ""
-    @AppStorage("waveformDir") private var waveformDir = "simulation"
     @AppStorage("editorFontName") private var fontName = ""
     @AppStorage("editorFontSize") private var fontSize = 13.0
     @AppStorage("terminalFontName") private var terminalFont = ""
@@ -366,9 +365,6 @@ struct SettingsView: View {
     @AppStorage("theme") private var theme = "system"
     @AppStorage("autoSaveBeforeRun") private var autoSave = true
     @AppStorage("autoLaunchGTKWave") private var autoGTK = true
-    @AppStorage("compilerFlags") private var flags = ""
-    @AppStorage("defaultTestbench") private var defaultTB = ""
-    @AppStorage("simTimeout") private var timeout = 60.0
     @AppStorage("path.iverilog") private var iv = ""
     @AppStorage("path.vvp") private var vvp = ""
     @AppStorage("path.gtkwave") private var gtk = ""
@@ -400,16 +396,69 @@ struct SettingsView: View {
                 Button("Detect Tools") { app.detectTools() }
                 Button("Open Toolchain Manager…") { app.sheet = .toolchain }
             }.tabItem { Label("Tools", systemImage: "wrench.and.screwdriver") }
-            Form {
-                TextField("Default compiler flags (e.g. -Wall -DDEBUG=1 -Iinclude)", text: $flags)
-                TextField("Default top-level testbench module", text: $defaultTB)
-                TextField("Waveform output directory", text: $waveformDir)
-                Stepper("Simulation timeout: \(Int(timeout)) s", value: $timeout, in: 5...3600, step: 5)
-            }.tabItem { Label("Simulation", systemImage: "play.rectangle") }
+            SimulationSettingsPane(root: app.activeSimulationProjectRoot)
+                .id(app.activeSimulationProjectRoot)
+                .tabItem { Label("Simulation", systemImage: "play.rectangle") }
         }
-        .padding(20).frame(width: 560, height: 280)
+        .padding(20).frame(width: 600, height: 430)
         .onChange(of: iv) { _, _ in app.applyToolSettings() }
         .onChange(of: vvp) { _, _ in app.applyToolSettings() }
         .onChange(of: gtk) { _, _ in app.applyToolSettings() }
+    }
+}
+
+private struct SimulationSettingsPane: View {
+    let root: URL?
+    @State private var values: SimulationPreferences
+    @State private var saved: SimulationPreferences
+    @State private var issue: String?
+
+    init(root: URL?) {
+        self.root = root
+        let settings = SimulationPreferences.load(for: root)
+        _values = State(initialValue: settings)
+        _saved = State(initialValue: settings)
+    }
+
+    var body: some View {
+        Form {
+            Text(root?.path ?? "Defaults for new projects")
+                .font(.callout).lineLimit(1).truncationMode(.middle).help(root?.path ?? "")
+            Picker("Language", selection: $values.language) {
+                Text("SystemVerilog 2012").tag("2012")
+                Text("SystemVerilog 2009").tag("2009")
+                Text("Verilog 2005").tag("2005")
+                Text("Verilog 2001").tag("2001")
+            }
+            TextField("Top module", text: $values.top, prompt: Text("Automatic testbench detection"))
+            TextField("Ordered sources", text: $values.sources, prompt: Text("Automatic dependencies"))
+            TextField("Include directories", text: $values.includes, prompt: Text("include \u{22}shared headers\u{22}"))
+            TextField("Defines", text: $values.defines, prompt: Text("DEBUG WIDTH=8"))
+            TextField("Compiler flags", text: $values.flags, prompt: Text("-Wall"))
+            Text("Separate entries with spaces. Quote paths containing spaces. Include the testbench in an explicit source list.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            TextField("Waveform directory", text: $values.waveformDirectory)
+            Stepper("Timeout \(Int(values.timeout)) s", value: $values.timeout, in: 5...3600, step: 5)
+            if let issue { Text(issue).font(.caption).foregroundStyle(.red) }
+            HStack {
+                if let root {
+                    Button("Use Defaults") {
+                        SimulationPreferences.reset(for: root)
+                        values = SimulationPreferences.load(for: root)
+                        saved = values
+                        issue = nil
+                    }
+                }
+                Spacer()
+                Button(root == nil ? "Save Defaults" : "Save for Project") {
+                    do {
+                        try values.save(for: root)
+                        saved = values
+                        issue = nil
+                    } catch { issue = error.localizedDescription }
+                }
+                .disabled(values == saved)
+            }
+        }
     }
 }

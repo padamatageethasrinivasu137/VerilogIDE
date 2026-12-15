@@ -2,7 +2,7 @@
 
 **Established:** 2026-12-13  
 **Source baseline:** [840a338](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe) (owner's integrated Mac source).  
-**Status:** CLEAN-06 native regression corrected. P03 native regression implemented on the Mac while earlier acceptance gates remain open. Legacy cleanup always requires individual path review. Keep automatic pruning disabled until CLEAN-01 proves ownership.
+**Status:** CLEAN-06 corrected. P03 terminal and P04 simulation have native Mac regression coverage. Earlier acceptance gates remain open. Legacy cleanup always requires individual path review. Keep automatic pruning disabled until CLEAN-01 proves ownership.
 **Authority:** Owner's scope and approved dark workspace reference supplied 2026-12-13. This document governs development; [checklist.md](checklist.md) is the acceptance ledger, [problems.md](problems.md) the defect register, and [report.md](report.md) the session log.
 
 ## 1. Product and non-goals
@@ -80,6 +80,8 @@ P02: Consolidate live PlainTextEditor/CodeEditor and duplicate find engine. Pres
 P03: Keep pinned SwiftTerm, one persistent native view per session and one split direction per tab. Use a read-only snapshot for terminal search and await owned child reaping on quit. Use real configured login shell and cwd, nonblocking ordered writes, UTF-8/wide/combining characters, ANSI 16/256/truecolor, alternate screen, cursor/scroll regions, bracketed paste, resize/SIGWINCH, interrupt, child reaping and robust exit. Support native mouse/keyboard, selection, clipboard, find, scrollback, clear and focus. File selection must not steal terminal focus or spawn terminals. Test zsh, Python, vim/nano/top (where installed), shell pipelines, high-volume output and split isolation.
 
 P04: Retain Icarus compiler/runtime, testbench detector and dependency index as helpers. Add project-scoped settings, explicit sources/order/top overrides, include paths/defines and properly tokenized compiler flags. Abort on save errors, capture run-specific output/diagnostics, make Stop and timeout deterministic and distinguish process error from testbench assertion outcomes. Isolate per-run outputs, preserve testbench text, handle dumpfile/dumpvars/wrapper and missing/invalid VCD. Show current vs previous result distinctly; signal inspection, ordering, GTKWave launch and missing-tool guidance; no auto-install without consent.
+
+Session 036 decision — key local preferences by canonical project path. Run vvp in a fresh sibling of the configured output directory. Reuse a stable viewer URL only when the last published file still matches its receipt. Retain extra output for review and never recursively remove the requested dump path.
 
 P05: One cleanup service and command for toolbar/menu/palette. Use manifest/owned directories, canonical containment, no symlink traversal, preserve unknown files, active-run locking, accurate preview/count/result, bounded prune of owned run IDs only. Synchronize explorer, waveform state and history. Never clear user history or files merely because of extension.
 

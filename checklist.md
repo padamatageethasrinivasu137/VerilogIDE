@@ -57,16 +57,16 @@ Baseline: 840a338, 2026-12-13. P00–P02 acceptance pending. P03 in progress. ID
 
 ## P04 — simulation and waveforms
 - [ ] SIM-01 Locate Icarus and vvp on Apple Silicon/Intel PATH or override; graceful missing-tool guidance.
-- [ ] SIM-02 Project-scoped settings, selected/explicit TB, no TB, multiple TBs, relevant source and manual ordered file list. P00 hotfix: project-root inference, transitive matching, standalone and manual selection implemented; Owner mux2 compile/run passed; remaining cases and settings pending.
-- [ ] SIM-03 Includes, packages, defines, quoted flags, paths with spaces and Verilog/SV compile modes tested.
-- [ ] SIM-04 Immutable project/run identity; save success or explicit saved-disk run policy; no run on failed save (P0).
-- [ ] SIM-05 Stop during indexing/planning/compile/run, timeout, launch failure and rapid rerun; no stale callbacks (P0).
-- [ ] SIM-06 Bounded live output and diagnostics with correct source location; distinguish compile/runtime/assertion outcomes.
-- [ ] SIM-07 Testbench generation and wrapper never modify existing source; output paths safe, isolated and recorded.
+- [ ] SIM-02 Project-scoped settings, automatic and explicit top, no TB, multiple TBs and ordered sources. Owner mux2 passed. Session 036 core settings, order and real compilation passed. Selection UI and broader dependency cases pending.
+- [ ] SIM-03 Includes, packages, defines, quoted flags, paths with spaces and Verilog/SV compile modes tested. Session 036 includes, defines, quotes and spaced paths exercised with real SV. Package combinations and mode matrix pending.
+- [ ] SIM-04 Immutable project/run identity; save success or explicit saved-disk run policy; no run on failed save (P0). Session 036 verified a conflicting save aborts Run with unchanged history and waveform.
+- [ ] SIM-05 Stop during indexing/planning/compile/run, timeout, launch failure and rapid rerun; no stale callbacks (P0). Session 036 passed pre-launch cancellation, live Stop, timeout and rerun. Index traversal still finishes before returning.
+- [ ] SIM-06 Bounded live output and diagnostics with correct source location; distinguish compile/runtime/assertion outcomes. Session 036 tested capture bounds and syntax diagnostics. Marker review pending.
+- [ ] SIM-07 Testbench generation and wrapper never modify existing source; output paths safe, isolated and recorded. Session 036 verified wrapper, testbench bytes, failed runs and collisions. Persistent ownership pending.
 - [ ] SIM-08 Project switch mid-run cannot redirect log/history/results; generated tree refresh reliable.
-- [ ] WAVE-01 Validate VCD, handle missing/invalid/time-zero/large headers, signal metadata and ordering.
+- [ ] WAVE-01 Validate VCD, handle missing/invalid/time-zero/large headers, signal metadata and ordering. Session 036 real time-zero and nested VCD passed.
 - [ ] WAVE-02 Reliable GTKWave launch/save config and zoom, optional dependency; helpful manual open if absent. P00 owner GTKWave retest passed: four ordered signals displayed, full 0–165 ns range. Failure-path CI regression and broader coverage pending.
-- [ ] WAVE-03 Old waveform distinct from current run; no stale success after fail, stop or clean.
+- [ ] WAVE-03 Old waveform distinct from current run; no stale success after fail, stop or clean. Session 036 verified prior label after failed save and reset after confirmed Clean.
 - [ ] WAVE-04 One viewer per canonical VCD path across source/testbench tabs and reruns; in-place reload/raise, different VCDs independent, closed viewer reopened. Owner confirms duplicate prevention; native foreground activation fix implemented; owner confirms foreground activation works; automatic reload remains unacknowledged.
 - [ ] WAVE-05 Default full-range Zoom Fit on opening; generated save-file fallback for affected GTKWave builds, owner retest pending.
 - [ ] P04-GATE Actual Icarus regression scenarios (valid, invalid, missing/multiple TB, wrapper, timeout, stop, spaces, SV).
@@ -158,6 +158,8 @@ ED-21 exact core blob 57a1b9a4e2b544d36b1cd20438107a54e19e913d verified against 
 
 - [ ] CLEAN-06 Owner 8085 project cleanup hotfix (P05 brought forward): recognizable Icarus executables, IDE zoom/save files, reviewed Icarus waveforms, marked scripts, known generated build files, empty nested output folders; full confirmation preview, open-document protection, no recursive deletion, descriptor-relative no-follow path traversal, identity revalidation and partial results. Disabled unsafe automatic directory retention. 32 focused Linux checks passed; native CI and owner review pending. Complete manifest/retention, external-run coordination and P05 acceptance remain open.
 
-CLEAN-06 session 034 reproduced the native regression and passed both cleanup tests with real Icarus on temporary files. Debug build verified. Confirmation UI, external-run coordination, owner acceptance and CLEAN-01 remain open.
+CLEAN-06 sessions 034 and 036 passed temporary Icarus regressions and native busy, preview, Cancel, confirm and repeat checks. External-run coordination, owner acceptance and CLEAN-01 remain open.
 
 TERM-05/06/07/09 session 035 implemented and exercised the native host with 57 passing checks. Both build configurations passed without Swift warnings. Actual app quit, physical clipboard, divider dragging, menu dispatch, selection during live output and owner acceptance remain open. No phase gate closed.
+
+Session 036 — P04 implemented and unit tested in part. Debug and Release built. Native temporary-project checks verified Icarus rerun, GTKWave reuse and foreground PID, preservation of custom files, Save failure and Clean. Viewer content reload, zoom, project switching and owner acceptance remain pending.

@@ -29,9 +29,9 @@ programming.
 - Simulation indexes the nearest HDL project containing source and testbench
   folders rather than treating a workspace of sample projects as one design.
   This avoids duplicate module/testbench candidates from sibling samples.
-- Generated simulation build and waveform paths are constrained to the selected
-  HDL project and configured waveform directory. A testbench cannot direct the
-  IDE to overwrite a source file or generate a waveform outside the Clean scope.
+- Simulation snapshots project preferences before indexing. The runtime uses
+  a fresh output directory. Publication checks file identity and preserves
+  unknown destinations. External HDL and compiler flags must be trusted.
 - Clean previews recognized simulation artifacts and empty output folders.
   It rechecks identity before removal, skips open files and preserves logs,
   diagnostics and history. Review legacy candidates before confirming.
@@ -90,7 +90,10 @@ desktop session with a zsh account, Python 3, Git, Vim, nano or Pico and top.
 The probe compiles the application sources with its own entry point against
 the Debug package objects, opens a temporary test window and uses disposable
 working directories. It does not install or replace the application.
-See report.md for results, coverage limits and remaining owner checks.
+The probe also runs Icarus and exercises the native Clean dialog in a temporary
+project. Run `VERIFY_GTKWAVE=1 Scripts/verify_terminal.sh` with a logged-in
+desktop to include a real GTKWave launch, rerun and focus check. It only asks
+a verified child viewer to quit. See report.md for coverage and limitations.
 
 ## Install
 

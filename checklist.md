@@ -148,3 +148,5 @@ ED-15/16 CI run 49238176466 completed successfully; owner requested continuation
 
 - [ ] ED-20 Immediate closing-keyword alignment on final direct keystroke; use matching opening block's indentation, preserve cursor and existing suffix; existing Space/Return fallback retained. Regression fixtures added. Owner visual verification pending.
 - [ ] UI-09 Reduce production editor horizontal inset (12 to 2 pt), fragment padding (2 pt), gutter label right padding (8 to 5 pt). Gutter width 48 pt and vertical inset preserved. Native visual verification pending.
+
+ED-20 extracted-method Linux Swift 6 strict concurrency probe: 31 assertions, zero failures; actual native keyboard, undo and UI-09 spacing verification pending.

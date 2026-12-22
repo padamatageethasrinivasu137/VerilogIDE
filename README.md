@@ -12,6 +12,8 @@ The project license is undecided. The bundled
 [SwiftTerm notice](VerilogIDE/Resources/LICENSE-SwiftTerm.txt) applies to
 that dependency.
 
+![VerilogIDE source editor and project explorer showing the mux2 testbench on macOS](docs/sample-workspace.png)
+
 ## Quick start
 
 Use macOS 14 or later with full Xcode 15.3 or newer. Install Icarus Verilog

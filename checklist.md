@@ -166,6 +166,7 @@ Session 036 — P04 implemented and unit tested in part. Debug and Release built
 
 ## Session 038 — editor input and release preparation
 
+- [x] ED-22a Production editor key-event regression and Unicode preservation passed on Intel macOS at ee36f0d. See [session 038](report.md).
 - [ ] ED-22 Verify straight quote entry on a Mac with system smart quotes enabled, including tab changes, save/reopen, paste and undo. See [manual steps](CONTRIBUTING.md#before-proposing-a-change).
-- [ ] BASE-107 Confirm full native verification and inspect the captured sample workspace. Linux simulation results alone cover only the sample fixtures.
+- [x] BASE-107 Intel runner completed the native CI workflow at ee36f0d. Reviewed the generated sample image. See [session 038](report.md). Owner review and Apple Silicon checks remain separate.
 - [ ] REL-05/06 Review the [candidate checklist](docs/RELEASE.md) and [development notes](docs/RELEASE_NOTES.md). Licensing, owner visual review and tagging remain pending.

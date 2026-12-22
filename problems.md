@@ -151,5 +151,5 @@ ED-109/UI-109 owner confirms both fixes working. ED-19 native CI 49567300472 com
 
 ### Session 038 — 2026-12-22
 
-- ED-110 (P1, VERIFY) — macOS smart quotes change HDL strings and numeric literals on entry. Plain-text mode alone left substitutions enabled. ED-22 configures each production source view when created. Verify typing, undo and reopening on the owner's keyboard. Existing curly punctuation is preserved.
+- ED-110 (P1, VERIFY) — macOS smart quotes change HDL strings and numeric literals on entry. Plain-text mode alone left substitutions enabled. ED-22 configures each production source view when created. Verify typing, undo and reopening on the owner's keyboard. Existing curly punctuation is preserved. The native production editor probe passed on Intel macOS at ee36f0d. Manual checks on the owner Mac remain open.
 - BASE-107 — the previous job for d48223c had no assigned runner and ran no steps. The new workflow separates Linux Icarus checks and offers both Intel and Apple Silicon macOS runners. See session 038 results in [report.md](report.md).

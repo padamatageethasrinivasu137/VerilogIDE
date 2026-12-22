@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: Use the Intel pool if Apple Silicon runners are unavailable
+        description: Choose a runner pool for manual verification
         type: choice
-        default: macos-26
+        default: macos-26-intel
         options:
           - macos-26
           - macos-26-intel
@@ -37,7 +37,7 @@ jobs:
           Scripts/verify_samples.sh
 
   verify:
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -46,6 +46,15 @@ jobs:
       - name: Install Icarus Verilog
         run: brew install icarus-verilog
       - name: Verify Swift core, samples, Debug build and editor input
+        env:
+          CAPTURE_SAMPLE: "1"
         run: Scripts/test_all.sh
+      - name: Save sample workspace for visual review
+        uses: actions/upload-artifact@v4
+        with:
+          name: sample-workspace
+          path: build/sample-workspace.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Build unsigned Release
         run: Scripts/build_app.sh

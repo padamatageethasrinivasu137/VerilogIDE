@@ -60,3 +60,48 @@ extension TerminalRegression {
         try check("multi-character insertion unchanged", document == replacement + String(original.dropFirst(2)) + input)
     }
 }
+
+extension TerminalRegression {
+    /// Render only the sample workspace view. No desktop capture or screen permission.
+    static func captureSample(_ app: AppState, scratch: URL) throws {
+        let fm = FileManager.default
+        let repo = URL(fileURLWithPath: fm.currentDirectoryPath, isDirectory: true)
+        let sample = repo.appendingPathComponent("Samples/mux2_demo")
+        let root = scratch.appendingPathComponent("mux2_demo", isDirectory: true)
+        let paths = ["src/mux/mux2.v", "testbench/mux2_tb.v"]
+        for path in paths {
+            let file = root.appendingPathComponent(path)
+            try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.copyItem(at: sample.appendingPathComponent(path), to: file)
+        }
+        app.roots = [root]
+        app.expandedDirectories = Set(["", "src", "src/mux", "testbench"].map {
+            root.appendingPathComponent($0, isDirectory: true).standardizedFileURL
+        })
+        app.refreshTrees()
+        for path in paths { app.openFile(root.appendingPathComponent(path)) }
+        guard app.tabs.count == 2, app.alert == nil else { throw Failure(check: "sample tabs") }
+        app.selection = app.activeTab?.url
+        let view = NSHostingView(rootView: ContentView().environmentObject(app))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1140, height: 680),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = view
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        view.layoutSubtreeIfNeeded()
+        view.displayIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            throw Failure(check: "allocate workspace snapshot")
+        }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else {
+            throw Failure(check: "encode workspace snapshot")
+        }
+        let directory = repo.appendingPathComponent("build", isDirectory: true)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        try png.write(to: directory.appendingPathComponent("sample-workspace.png"), options: .atomic)
+    }
+}

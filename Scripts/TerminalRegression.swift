@@ -37,7 +37,12 @@ struct TerminalRegression {
         do {
             let root = URL(fileURLWithPath: CommandLine.arguments[1])
             try editorQuotes()
-            if CommandLine.arguments.contains("--editor-only") { return }
+            if CommandLine.arguments.contains("--editor-only") {
+                if ProcessInfo.processInfo.environment["CAPTURE_SAMPLE"] == "1" {
+                    try captureSample(app, scratch: root)
+                }
+                return
+            }
             try exercise(manager, root: root)
             try emulator(root)
             try panes(app, root: root)

@@ -148,3 +148,8 @@ ED-109/UI-109 owner confirms both fixes working. ED-19 native CI 49567300472 com
 - CLEAN-01/03/04. Header recognition alone also matches a user's copy of an Icarus waveform. Verified Clean now checks private local records, ignores supplied project manifests and rejects changed or multiply linked files. Build → Review Legacy Simulation Files retains the old content review for explicitly selected legacy cleanup. Never confirm that list if personal simulation output is included.
 - Closing a modal confirmation can overlap a different IDE instance's run. The same project directory now carries a nonblocking advisory lock for a run, preview or removal. A lost lock causes preservation. An external process that ignores advisory locks can still race the final system call. Stop outside tools first.
 - Receipts expire after 128 recorded runs per project. Reset preferences, relocated projects, inaccessible directories and malformed catalogs can leave additional files for manual review. Partial testbench output and private viewer controls are outside automatic retention. This setting bounds eligible compiler builds, not total disk use.
+
+### Session 038 — 2026-12-22
+
+- ED-110 (P1, VERIFY) — macOS smart quotes change HDL strings and numeric literals on entry. Plain-text mode alone left substitutions enabled. ED-22 configures each production source view when created. Verify typing, undo and reopening on the owner's keyboard. Existing curly punctuation is preserved.
+- BASE-107 — the previous job for d48223c had no assigned runner and ran no steps. The new workflow separates Linux Icarus checks and offers both Intel and Apple Silicon macOS runners. See session 038 results in [report.md](report.md).

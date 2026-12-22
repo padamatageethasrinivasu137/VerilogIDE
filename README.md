@@ -1,27 +1,80 @@
-# VerilogIDE — Native macOS Xcode Project
+# VerilogIDE
 
-VerilogIDE is a SwiftUI/AppKit macOS IDE for Verilog/SystemVerilog. The application
-is a native Xcode project; its UI-independent engineering functionality is a
-local Swift package.
+[![Verification](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/workflows/macos-verify.yml/badge.svg?branch=main)](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/workflows/macos-verify.yml)
 
-## Requirements
+Write a Verilog module, run its testbench with Icarus Verilog and inspect the
+resulting waveform in a native macOS workspace. The SwiftUI and AppKit editor
+supports HDL indentation, module navigation, find and replace, and a built-in
+terminal. SystemVerilog simulation support depends on Icarus.
 
-- macOS 14 or later
-- Xcode 15.3 or later (recommended: current stable Xcode)
-- Icarus Verilog (`iverilog` and `vvp`) for simulation
-- GTKWave for external waveform viewing (optional)
-- FPGA workflows are excluded from the active v1 application; existing FPGA sources and user data are retained.
+**Development build.** See [development notes](docs/RELEASE_NOTES.md) for recent changes.
+The project license is undecided. The bundled
+[SwiftTerm notice](VerilogIDE/Resources/LICENSE-SwiftTerm.txt) applies to
+that dependency.
 
-## Open in Xcode
+## Quick start
 
-1. Open `VerilogIDE.xcodeproj`.
-2. Select the `VerilogIDE` scheme and `My Mac` destination.
-3. Build and run with **Product > Run** (`⌘R`).
-4. Select a SwiftUI view source file and choose **Editor > Canvas** / **Show Canvas**.
-5. Build the core package tests separately with `Scripts/test_all.sh`.
+Use macOS 14 or later with full Xcode 15.3 or newer. Install Icarus Verilog
+with Homebrew if `iverilog` and `vvp` are missing. Xcode downloads the pinned
+SwiftTerm package on the first build. GTKWave is optional for external viewing.
 
-The project references `Packages/VerilogIDECore` as a local Swift package.
-Do not move that directory independently of the Xcode project.
+```bash
+brew install icarus-verilog
+git clone https://github.com/padamatageethasrinivasu137/VerilogIDE.git
+cd VerilogIDE
+open VerilogIDE.xcodeproj
+```
+
+Choose the **VerilogIDE** scheme and **My Mac** destination, then press ⌘R
+in Xcode. To create a local unsigned build instead, use
+`Scripts/build_app.sh`. Its output is `build/VerilogIDE.app`.
+
+## First simulation
+
+1. In VerilogIDE press **⇧⌘O** and select the [mux2_demo](Samples/mux2_demo) folder.
+2. Open [mux2_tb.v](Samples/mux2_demo/testbench/mux2_tb.v) in the explorer.
+   Press **⌘R**. If prompted, select `mux2_tb`.
+3. Check the Simulation panel for changes to `a`, `sel` and `y`. The design
+   selects `a[0]` when `sel` is zero and `a[1]` when it is one.
+4. Inspect Signals or press **⇧⌘W** with GTKWave installed. For a first run
+   in a clean checkout, look for `simulation/waveform.vcd`.
+
+Only run trusted projects. The simulator and terminal use your account's
+permissions. Read the [security notes](SECURITY.md) before running outside code.
+
+## Editing HDL
+
+The source editor disables macOS smart quotes, automatic dash conversion,
+text replacements and spelling corrections. Type straight quotes in HDL
+literals and strings. Existing files and pasted Unicode stay intact. Retype
+any curly quotes that already broke a literal.
+
+```verilog
+module quote_check;
+    reg [7:0] a;
+    reg sel;
+    initial begin
+        a = 8'hFF;
+        sel = 1'b0;
+        $display("a=%h sel=%b", a, sel);
+    end
+endmodule
+```
+
+| Action | Shortcut |
+| --- | --- |
+| Show completions | Control-Space |
+| Go to module definition | F12 or ⌥⌘G |
+| New terminal | ⌘T |
+| Stop simulation | ⌘. |
+| Show or hide the bottom panel | ⌘J |
+
+## Help improve VerilogIDE
+
+Try the [student testing guide](docs/TRY_IT.md), [report a bug](https://github.com/padamatageethasrinivasu137/VerilogIDE/issues/new?template=bug.yml)
+or [suggest a feature](https://github.com/padamatageethasrinivasu137/VerilogIDE/issues/new?template=feature.yml).
+See [contributing](CONTRIBUTING.md) for focused checks and [release preparation](docs/RELEASE.md)
+for the remaining review steps. FPGA workflows are outside the current scope.
 
 ## Project layout
 
@@ -40,7 +93,7 @@ Do not move that directory independently of the Xcode project.
 
 Open `VerilogIDE/Editor/EditorRenderingLab.swift` in Xcode and show Canvas.
 Compare **AppKit TextKit — Minimal Probe** with **Production EditorPane Text View**.
-The production preview embeds the same `PlainTextEditor` representable used by
+The production preview embeds the same `CodeEditor` representable used by
 `EditorPane`, so it exercises the actual editor host rather than an unused
 alternative implementation.
 
@@ -50,12 +103,6 @@ alternative implementation.
 - If both display, but the app editor is blank, inspect `EditorPane` sizing,
   selected tab identity, and application state updates.
 
-## Build
-
-```bash
-Scripts/build_app.sh
-```
-
 ## Tests
 
 For the complete baseline gate on macOS (Xcode, Swift and Icarus installed):
@@ -64,9 +111,17 @@ For the complete baseline gate on macOS (Xcode, Swift and Icarus installed):
 Scripts/test_all.sh
 ```
 
-This records tool versions, runs the Swift core tests and six sample checks in temporary copies, and builds the native Debug application. It does not launch the GUI or install the app. The sample checks do not prove the entire GUI simulation pipeline. Native editor, terminal, file operations and waveform interaction still require manual verification.
+This runs core tests and six isolated Icarus checks, builds Debug, then
+opens a temporary window to test quote entry in the production editor.
+The full workspace and interactive terminal checks are separate. See
+[the test matrix](CONTRIBUTING.md#before-proposing-a-change).
 
-GitHub Actions also runs this baseline on pushes to main and pull requests. See [macOS verification](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions). A passing CI build does not replace manual macOS UI acceptance.
+[GitHub Actions](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions)
+also runs the samples on Linux independently of macOS availability. The Mac
+job checks the native editor, captures the sample workspace and builds Release.
+If the Intel pool is unavailable, use **Run workflow** and choose `macos-26`.
+To capture the same sample locally, run `CAPTURE_SAMPLE=1 Scripts/test_all.sh`
+and inspect `build/sample-workspace.png`.
 
 For individual checks:
 
@@ -80,16 +135,12 @@ install with `brew install icarus-verilog`). See `INTEGRATION_NOTES.md` for the
 keyboard reference, integration details, terminal integration, and
 verification status.
 
-## Apply an update to an existing checkout
+## Updating a Git checkout
 
-From the extracted update directory:
-
-```bash
-Scripts/install_update.sh "$HOME/desktop/projects/VerilogIDE_Native_Xcode"
-```
-
-The installer creates a timestamped backup next to the target project before
-copying the updated source and project files.
+Check `git status --short --branch`. Save local changes before updating. On a
+clean main branch run `git pull --ff-only origin main` and rebuild in Xcode.
+Keep personal projects outside this checkout. See [release preparation](docs/RELEASE.md)
+for update and recovery checks.
 
 The application is intentionally not App Sandbox restricted because it launches
 external toolchains and a user-selected shell. Review signing and distribution

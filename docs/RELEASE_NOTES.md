@@ -1,0 +1,29 @@
+# VerilogIDE development notes
+
+These changes are on the development branch. A stable version has yet to be published.
+
+## Typing HDL on macOS
+
+- The source editor turns off smart quote replacement. Double quotes in
+  `$dumpfile("wave.vcd")` and the apostrophe in `4'hD` should stay straight
+  even when the system preference is enabled.
+- The editor also turns off automatic dashes, text replacements, spelling
+  corrections and smart insertion spacing. Terminal input is unchanged.
+- There is no file migration. Retype the affected punctuation in existing
+  HDL literals. Preserve intentional Unicode in comments and strings.
+
+## Testing and onboarding
+
+- A native input check mounts the production editor, exercises both quote
+  keys and verifies the bound document. The six sample checks also run
+  independently on Linux.
+- The [quick start](../README.md#quick-start) and [mux exercise](TRY_IT.md)
+  walk through a simulation using only files in the repository.
+- For a local update, check the [Git instructions](../README.md#updating-a-git-checkout).
+  Local build scripts do not install into Applications or provide a signed,
+  notarized distribution.
+
+## Before release
+
+See the [release checklist](RELEASE.md) and [acceptance ledger](../checklist.md).
+Licensing, owner review and distribution decisions are pending.

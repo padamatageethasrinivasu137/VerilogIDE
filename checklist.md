@@ -163,3 +163,9 @@ CLEAN-06 sessions 034 and 036 passed temporary Icarus regressions and native bus
 TERM-05/06/07/09 session 035 implemented and exercised the native host with 57 passing checks. Both build configurations passed without Swift warnings. Actual app quit, physical clipboard, divider dragging, menu dispatch, selection during live output and owner acceptance remain open. No phase gate closed.
 
 Session 036 — P04 implemented and unit tested in part. Debug and Release built. Native temporary-project checks verified Icarus rerun, GTKWave reuse and foreground PID, preservation of custom files, Save failure and Clean. Viewer content reload, zoom, project switching and owner acceptance remain pending.
+
+## Session 038 — editor input and release preparation
+
+- [ ] ED-22 Verify straight quote entry on a Mac with system smart quotes enabled, including tab changes, save/reopen, paste and undo. See [manual steps](CONTRIBUTING.md#before-proposing-a-change).
+- [ ] BASE-107 Confirm full native verification and inspect the captured sample workspace. Linux simulation results alone cover only the sample fixtures.
+- [ ] REL-05/06 Review the [candidate checklist](docs/RELEASE.md) and [development notes](docs/RELEASE_NOTES.md). Licensing, owner visual review and tagging remain pending.

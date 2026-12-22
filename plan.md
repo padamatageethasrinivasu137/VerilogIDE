@@ -99,6 +99,15 @@ P07: Run unit/integration and macOS UI acceptance on pinned commit, test clean i
 - Update checklist, problems and report each session, publish progress with source changes. Do not rewrite acceptance criteria to make failed tests pass. Scope changes or release approval require owner agreement. Escalate destructive changes and major architecture deviations; otherwise proceed through authorized tasks without unnecessary re-planning.
 - Final session summary: phase/task IDs, commit, files changed, actual tests, blockers and next task. Stop at the owner's requested boundary, a genuine blocker, or completed release criteria. No claim of autonomous background execution.
 
+## 2026-12-22 editor and release preparation
+
+ED-22 addresses literal quote entry in the native source editor. Keep automatic
+substitutions off there without changing system defaults, existing files or
+terminal behavior. Exercise the actual AppKit view and a saved HDL example.
+BASE-107 needs independent sample checks and an alternate macOS runner.
+Prepare onboarding, feedback and release documents alongside the existing
+acceptance gates. Project licensing is pending the owner's decision.
+
 ## 6. Release criteria
 
 Every required checkbox in checklist.md is verified, all P0/P1 issues resolved or explicitly owner-approved non-blocking deferrals, no known data-loss defect, actual macOS Xcode build and native interactions verified, actual Icarus sample and regression simulations pass, reference workspace accepted by owner, and installation/recovery documentation complete. Tagging and merging release require owner approval. No FPGA feature work in v1.

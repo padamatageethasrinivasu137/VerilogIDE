@@ -1,0 +1,18 @@
+name: Feature request
+description: Suggest a change to the RTL editing or simulation workflow
+title: "[Feature] "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe a concrete task and what makes it difficult today.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a successful result look like?
+      description: Include a small example and any workarounds you already use.
+    validations:
+      required: true

@@ -2,11 +2,11 @@
 
 ## Current handoff
 
-- Date: 2026-12-15
+- Date: 2026-12-22
 - Branch: main (direct implementation checkpoints authorized by owner)
 - Source baseline: [840a338cae41295f5c32a383ada9d07668f87cbe](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe)
-- Current phase: P05 ownership and retention implemented for verified compiler builds. Earlier acceptance gates remain open.
-- Next action: P06 native workspace integration, visual checks, accessibility and pending manual tests.
+- Current phase: ED-22 editor quote handling and P07 documentation. Earlier acceptance gates remain open.
+- Next action: confirm quote entry and save/reopen on the owner Mac, then resume P06 native workspace integration, visual checks and accessibility.
 - Governing files: [plan.md](plan.md), [checklist.md](checklist.md), [problems.md](problems.md).
 - Release target: v1.0.0 simulation-focused native macOS IDE, matching owner's approved dark workspace reference.
 
@@ -292,3 +292,11 @@ Append, do not erase previous session evidence. Keep this current handoff accura
 - SimulationPreferences.swift and Sheets.swift add an opt-in per project. AppState+Run.swift uses a fresh list of open documents for retention after success. AppState.swift and VerilogIDEApp.swift distinguish verified and legacy review. Default retention is off. Ten recent recorded builds are protected. Older verified executables, wrappers and resulting empty run folders alone are eligible for automatic removal. Updated the five development records and integration notes.
 - SimulationRunTests.swift adds four adversarial tests. Scripts/WorkspaceRegression.swift adds eleven app runs after setup and checks default policy, ten retained builds, history and a copied user waveform through native Clean. On temporary projects the focused suite passed 12/12. Final gate passed 48/48 core tests, 6/6 committed temporary samples, unsigned Debug and Release, and 89/89 native checks with GTKWave. Only skipped AppIntents metadata extraction in Xcode. BASE-106 still applies to the owner working tree.
 - Restrictions and next checks. Manifests contain up to 128 recorded runs per root. Private GTKWave controls and arbitrary extra or partial testbench output are excluded. Filesystem locks require cooperation. With a disposable project, restart the app and review Clean again. Compare legacy review against an extensionless Icarus executable and a personal copy, then cancel. Test Settings and open documents across two app instances. P06 workspace integration follows. No owner gate closed or release tagged.
+
+## Session 038 — 2026-12-22 / ED-22, BASE-107 and P07 preparation
+
+- Inspected main at d48223c and compared the source blobs used for this work against GitHub. No access to the owner's Mac checkout. Preserved the rest of the remote tree, including sample data.
+- [8ac64ea](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/8ac64eaffa2c532ef9451c8d1d9ce05f8c1d70f6) configures the AppKit source view to retain straight quotes and disable automatic dash, spelling, replacement and spacing edits. No document migration, key remapping or system-wide preference changes. The new editor probe mounts CodeEditor, checks both quote keys and the document binding, and checks intentional Unicode on load and insertion.
+- [ee36f0d](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/ee36f0dde21c4d91e5350c13c03266e2356eca2f) uses an Intel Mac runner with a manual Apple Silicon option. The sample capture uses a disposable project containing two bundled source files and renders only the workspace view. The previous Apple Silicon job was queued when superseded. All six Linux samples passed on both revisions, including [job 157873214952](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/51122967904/job/157873214952).
+- On Debian 13, bash -n passed for all shell scripts. Parsed both issue forms and the workflow, verified local documentation links and checked git diff --check. Scripts/test_all.sh correctly refused a non-Mac host. Scripts/verify_samples.sh required Icarus, which was available on CI only.
+- Added quick start, HDL example, student mux exercise, contribution and security guidance, issue forms, PR template, release preparation and development notes. Owner requested that licensing remain pending. No stable tag, distribution binary, or invitation sent. Manual tab switching, save/reopen, undo and physical keyboard acceptance remain open.

@@ -165,6 +165,14 @@ struct CodeEditor: NSViewRepresentable {
         tv.isEditable = true
         tv.isSelectable = true
         tv.isRichText = false
+        // Plain text still inherits macOS substitutions. HDL uses ASCII
+        // apostrophes for numeric literals and double quotes for strings.
+        // Leave the input method, paste, undo and existing source untouched.
+        tv.isAutomaticQuoteSubstitutionEnabled = false
+        tv.isAutomaticDashSubstitutionEnabled = false
+        tv.isAutomaticTextReplacementEnabled = false
+        tv.isAutomaticSpellingCorrectionEnabled = false
+        tv.smartInsertDeleteEnabled = false
         tv.allowsUndo = true
 
         tv.font = font

@@ -21,3 +21,6 @@ Scripts/verify_samples.sh
 xcodebuild -project VerilogIDE.xcodeproj -scheme VerilogIDE \
   -configuration Debug -destination 'platform=macOS' \
   -derivedDataPath "$ROOT/build/VerificationDerivedData" CODE_SIGNING_ALLOWED=NO build
+
+# Exercise the real SwiftUI/AppKit source editor without launching a shell.
+Scripts/verify_terminal.sh "$ROOT/build/VerificationDerivedData" --editor-only

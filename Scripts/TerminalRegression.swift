@@ -36,6 +36,8 @@ struct TerminalRegression {
         let manager = app.terminals
         do {
             let root = URL(fileURLWithPath: CommandLine.arguments[1])
+            try editorQuotes()
+            if CommandLine.arguments.contains("--editor-only") { return }
             try exercise(manager, root: root)
             try emulator(root)
             try panes(app, root: root)

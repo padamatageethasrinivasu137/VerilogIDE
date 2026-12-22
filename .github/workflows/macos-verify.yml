@@ -6,18 +6,46 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Use the Intel pool if Apple Silicon runners are unavailable
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-26-intel
 
 permissions:
   contents: read
 
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  samples:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify Icarus samples independently of macOS availability
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog
+          Scripts/verify_samples.sh
+
   verify:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 30
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install Icarus Verilog
         run: brew install icarus-verilog
-      - name: Verify core, samples, and native build
+      - name: Verify Swift core, samples, Debug build and editor input
         run: Scripts/test_all.sh
+      - name: Build unsigned Release
+        run: Scripts/build_app.sh

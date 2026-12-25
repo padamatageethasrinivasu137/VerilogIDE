@@ -61,9 +61,13 @@ reported as PASS when the expected failure is correctly observed.
 - Disk conflict or missing unsaved edits: use File Operations > Recover
   Unsaved Documents and save recovered text to a separate file before
   replacing anything.
-- Clean skips a file: it may be changed, open, unknown, or not owned by a
-  verified run. Keep it unless you know what it is; legacy review requires
-  extra caution. Clean is not a project reset.
+- **Files remain after Clean.** Normal Clean requires matching local run records.
+  A timestamped name alone cannot prove ownership. Close GTKWave and stop
+  other simulations. Choose **Build → Review Legacy Simulation Files…**.
+  Check only disposable files, choose **Review Selected…** and read the final
+  paths. Cancel if uncertain. Confirmation permanently removes eligible selected
+  items. Leave original dumps, scripts and saved layouts unchecked. Empty
+  output roots, open documents and unknown files can remain.
 
 ## Report a problem
 

@@ -833,7 +833,16 @@ final class AppState: ObservableObject {
         diagnosticHighlight = JumpRequest(url: url, line: d.line)
     }
 
-    /// One reviewed cleanup path for toolbar, menu and command palette.
+    /// Legacy recognition alone must never preselect a deletion.
+    static func cleanupChoices(_ preview: SimulationCleanup.Preview) -> [NSButton] {
+        preview.candidates.map { candidate in
+            let box = NSButton(checkboxWithTitle: candidate.relativePath.debugDescription + " — " + candidate.reason,
+                               target: nil, action: nil)
+            box.state = .off
+            return box
+        }
+    }
+
     func cleanProjectArtifacts(reviewLegacy: Bool = false) {
         guard !isBusy, !isOpeningWaveform else {
             showError("Clean unavailable", "Stop the current simulation and finish opening the waveform before cleaning.")
@@ -846,15 +855,58 @@ final class AppState: ObservableObject {
         let configured = SimulationPreferences.load(for: root).waveformDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
         let output = configured.hasPrefix("/") ? URL(fileURLWithPath: configured) : root.appendingPathComponent(configured)
         do {
-            let preview = try reviewLegacy
+            var preview = try reviewLegacy
                 ? SimulationCleanup.preview(root: root, waveformDirectory: output, protecting: tabs.map(\.url))
                 : SimulationCleanup.verifiedPreview(root: root, protecting: tabs.map(\.url))
             guard !preview.candidates.isEmpty else {
-                statusText = "No recognized simulation artifacts to clean"
-                showError("Nothing to clean", reviewLegacy
-                    ? "No recognized artifacts were found. Unknown files and open documents are preserved."
-                    : "No verified outputs are available. For older runs, use Build → Review Legacy Simulation Files.")
+                if reviewLegacy {
+                    statusText = "No eligible legacy files found"
+                    showError("Nothing to clean", "No eligible files in the configured waveform and build folders. Unknown files and open documents are preserved.")
+                } else {
+                    statusText = "No verified outputs • Build → Review Legacy Simulation Files…"
+                    alert = AppAlert(title: "Nothing to clean", message:
+                        "No available files match this project's local run records. Older, changed or untracked waveforms may still exist. Review files individually before removing them.", actions: [
+                        AlertAction(title: "Review Legacy Files…", role: nil) { [weak self] in
+                            DispatchQueue.main.async {
+                                guard let self, self.activeSimulationProjectRoot?.standardizedFileURL.path == root.path else { return }
+                                self.cleanProjectArtifacts(reviewLegacy: true)
+                            }
+                        },
+                        AlertAction(title: "Cancel", role: .cancel)
+                    ])
+                }
                 return
+            }
+
+            if reviewLegacy {
+                let picker = NSAlert()
+                picker.messageText = "Choose simulation files to review"
+                picker.informativeText = "\(preview.root.path)\n\nThese files may belong to you or another tool. Select only outputs you no longer need. Nothing is deleted in this step."
+                picker.addButton(withTitle: "Cancel")
+                picker.addButton(withTitle: "Review Selected…")
+                let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 560, height: 220))
+                scroll.hasVerticalScroller = true
+                scroll.hasHorizontalScroller = true
+                let boxes = Self.cleanupChoices(preview)
+                let list = NSView()
+                let height = max(scroll.contentSize.height, CGFloat(boxes.count) * 28)
+                var width = scroll.contentSize.width
+                for (row, box) in boxes.enumerated() {
+                    box.sizeToFit()
+                    box.setFrameOrigin(NSPoint(x: 6, y: height - CGFloat(row + 1) * 28 + 4))
+                    width = max(width, box.frame.maxX + 8)
+                    list.addSubview(box)
+                }
+                list.setFrameSize(NSSize(width: width, height: height))
+                scroll.documentView = list
+                list.scrollToVisible(boxes[0].frame)
+                picker.accessoryView = scroll
+                guard picker.runModal() == .alertSecondButtonReturn else { return }
+                preview = preview.selecting(IndexSet(boxes.indices.filter { boxes[$0].state == .on }))
+                guard !preview.candidates.isEmpty else {
+                    statusText = "No files selected"
+                    return
+                }
             }
 
             // A scrollable, selectable list includes every proposed path.
@@ -875,7 +927,7 @@ final class AppState: ObservableObject {
                 view.isEditable = false
                 view.isSelectable = true
                 view.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-                view.string = preview.candidates.map { "\($0.relativePath)\n    \($0.reason)" }.joined(separator: "\n")
+                view.string = preview.candidates.map { "\($0.relativePath.debugDescription)\n    \($0.reason)" }.joined(separator: "\n")
             }
             prompt.accessoryView = list
             guard prompt.runModal() == .alertSecondButtonReturn else { return }
@@ -897,6 +949,7 @@ final class AppState: ObservableObject {
                 signalOrder.removeAll()
             }
             statusText = "Cleaned \(result.removed.count) item(s); skipped \(result.skipped.count)"
+            if !reviewLegacy { statusText += " • Other files: Build → Review Legacy Simulation Files…" }
             log(.sim, LogLine(statusText, .info))
             for path in result.skipped {
                 log(.sim, LogLine("Clean preserved changed, open, inaccessible or nonempty item: \(path)", .info))

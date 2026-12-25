@@ -5,8 +5,8 @@
 - Date: 2026-12-25
 - Branch: main (direct implementation checkpoints authorized by owner)
 - Source baseline: [840a338cae41295f5c32a383ada9d07668f87cbe](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe)
-- Current phase: P06 UI-05 status and UI-06 visual checks. Earlier acceptance gates remain open.
-- Next action: review the resized sample views and test status, recovery, terminal selection, fullscreen and Retina on the owner Mac. ED-22 physical keyboard checks remain open.
+- Current phase: P06 integration with a CLEAN-06 follow-up. Earlier acceptance gates remain open.
+- Next action: check selective legacy cleanup on a disposable project, then continue native integration and visual acceptance. ED-22 physical keyboard checks remain open.
 - Governing files: [plan.md](plan.md), [checklist.md](checklist.md), [problems.md](problems.md).
 - Release target: v1.0.0 simulation-focused native macOS IDE, matching owner's approved dark workspace reference.
 
@@ -377,3 +377,10 @@ Append, do not erase previous session evidence. Keep this current handoff accura
 [Actions 51807930711](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/51807930711) passed on [aaa2f8f](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/aaa2f8fd5e56f5ce4ea53c20bfd7b6c6d0e4b80f). Intel macOS passed 52 core tests, six Icarus samples, 30 native checks including five size checks, and unsigned Debug and Release builds. Linux samples passed. Xcode skipped AppIntents metadata extraction because there is no framework dependency.
 
 Reviewed the five uploaded 1× PNGs. Ready appears below Explorer with position, UTF-8 and Verilog at the opposite edge. The Problems panel stays within the right column in both sizes and appearances. Transparent areas depend on the window background. The captures do not exercise a live shell, recovery prompts, toolbar, Retina or fullscreen. Owner acceptance remains open.
+
+## Session 045
+
+2026-12-25. Baseline 9d9cca4. Owner screenshots show Ready, Recover (2), disambiguated recent folders and a visible GTKWave collision output. The tree still contained timestamped waveforms after Clean. The reason individual files failed eligibility cannot be established from that listing.
+
+- Normal Clean retains its receipt requirement and now points to individual review. Legacy candidates start unchecked. Only selected rows from the original snapshot reach the permanent deletion prompt. Execution still revalidates identity and open files. No automatic adoption by filename.
+- Test a real Icarus collision, receipt loss, selective cleanup and replacement after preview. Native checks exercise initially unchecked and independent choices. Manual confirmation and cancellation remain open. No owner files were touched.

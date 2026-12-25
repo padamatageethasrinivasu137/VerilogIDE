@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SwiftTerm
+import VerilogIDECore
 
 extension TerminalRegression {
     /// Mount the production wrapper so a regression in makeNSView is visible.
@@ -101,6 +102,17 @@ extension TerminalRegression {
         let b = scratch.appendingPathComponent("two/demo")
         try check("recent project ambiguity", recentProjectLabel(a, among: [a]) == "demo" &&
                   recentProjectLabel(a, among: [a, b]) != recentProjectLabel(b, among: [a, b]))
+        let project = scratch.appendingPathComponent("legacy-review", isDirectory: true)
+        let output = project.appendingPathComponent("simulation", isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        for file in ["alu_4.vcd", "wave-20261225-212825-d9e7.vcd"] {
+            try Data("$version Icarus Verilog $end\n".utf8).write(to: output.appendingPathComponent(file))
+        }
+        let preview = try SimulationCleanup.preview(root: project, waveformDirectory: output)
+        let choices = AppState.cleanupChoices(preview)
+        try check("legacy files start unchecked", choices.count == 2 && choices.allSatisfy { $0.state == .off })
+        choices[0].performClick(nil)
+        try check("independent legacy choices", choices[0].state == .on && choices[1].state == .off)
         let session = PTYSession(cwd: scratch)
         let native: NSColor? = session.view.nativeBackgroundColor
         let background = native?.usingColorSpace(.sRGB)

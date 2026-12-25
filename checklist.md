@@ -187,3 +187,7 @@ Session 036 — P04 implemented and unit tested in part. Debug and Release built
 - [ ] DOCS-07 Candidate Mac beginner walkthrough, minimum toolchain, physical shortcuts/accessibility and final screenshots.
 - [ ] DOCS-08 New-user/owner documentation review and decide on searchable site.
 - [ ] DOCS-GATE Accepted documentation for stable release; P06/P07 gates unchanged.
+
+### Session 045 follow-up
+
+- [ ] CLEAN-06. On a disposable copy with an original dump and two timestamped dumps, check that legacy review starts empty. Select one, cancel confirmation and verify all three survive. Repeat and confirm only that one disappears. See [Session 045](report.md#session-045).

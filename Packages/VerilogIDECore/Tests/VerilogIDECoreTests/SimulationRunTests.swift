@@ -185,6 +185,39 @@ final class SimulationRunTests: XCTestCase {
         XCTAssertEqual(next.vcd?.endTime, 3)
     }
 
+    func testCollisionCleanAndSelectiveLegacyReview() async throws {
+        let fm = FileManager.default
+        let output = root.appendingPathComponent("simulation")
+        let personal = output.appendingPathComponent("alu_4.vcd")
+        let header = Data("$version Icarus Verilog $end\n".utf8)
+        try header.write(to: personal)
+        let first = try plan(name: "alu_4.vcd")
+        let outcome = try await run(first)
+        let actual = try XCTUnwrap(outcome.vcd?.url)
+        XCTAssertEqual(actual.lastPathComponent, "wave-\(first.buildDir.lastPathComponent).vcd")
+        let verified = try SimulationCleanup.verifiedPreview(root: root)
+        XCTAssertTrue(verified.candidates.contains { $0.relativePath == "simulation/" + actual.lastPathComponent })
+        XCTAssertFalse(verified.candidates.contains { $0.relativePath == "simulation/alu_4.vcd" })
+
+        // A missing receipt must not grant permission based on a filename.
+        UserDefaults.standard.removeObject(forKey: SimulationCleanup.Manifest.key(root))
+        XCTAssertTrue(try SimulationCleanup.verifiedPreview(root: root).candidates.isEmpty)
+        let old = output.appendingPathComponent("wave-20261225-210024-ee2f.vcd")
+        try fm.copyItem(at: actual, to: old)
+        let review = try SimulationCleanup.preview(root: root, waveformDirectory: output)
+        XCTAssertTrue(review.candidates.contains { $0.relativePath == "simulation/alu_4.vcd" })
+        XCTAssertTrue(review.selecting(IndexSet()).candidates.isEmpty)
+        let row = try XCTUnwrap(review.candidates.firstIndex { $0.relativePath == "simulation/" + actual.lastPathComponent })
+        let selected = review.selecting(IndexSet(integer: row))
+        XCTAssertEqual(SimulationCleanup.execute(selected).removed, ["simulation/" + actual.lastPathComponent])
+        XCTAssertEqual(try Data(contentsOf: personal), header)
+        XCTAssertTrue(fm.fileExists(atPath: old.path))
+        let older = try XCTUnwrap(review.candidates.firstIndex { $0.relativePath == "simulation/" + old.lastPathComponent })
+        try header.write(to: old, options: .atomic)
+        XCTAssertEqual(SimulationCleanup.execute(review.selecting(IndexSet(integer: older))).skipped.count, 1)
+        XCTAssertEqual(try Data(contentsOf: old), header)
+    }
+
     func testManifestProtectsEditedCopiedOpenAndUnknownFiles() async throws {
         let first = try plan(name: nil)
         let result = try await run(first)

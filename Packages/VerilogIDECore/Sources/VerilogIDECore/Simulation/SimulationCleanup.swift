@@ -43,6 +43,15 @@ public enum SimulationCleanup {
         public let candidates: [Candidate]
         public let preserved: Int
         let rootIdentity: Identity
+
+        /// Restrict the original snapshot by row. Never rebuild identities from
+        /// the filesystem after review or accept additional paths from the UI.
+        public func selecting(_ rows: IndexSet) -> Preview {
+            let selected = candidates.indices.filter { rows.contains($0) }.map { candidates[$0] }
+            return Preview(root: root, candidates: selected,
+                           preserved: preserved + candidates.count - selected.count,
+                           rootIdentity: rootIdentity)
+        }
     }
     public struct Result: Sendable {
         public var removed: [String] = []

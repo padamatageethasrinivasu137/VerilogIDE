@@ -186,3 +186,7 @@ ED-109/UI-109 owner confirms both fixes working. ED-19 native CI 49567300472 com
 - VERIFY. The owner's screenshots showed the status row stopping at the Explorer and a persistent startup recovery message. Verify the shared row, recovery cancellation, skipped records and error feedback. Recovery data must remain available until handled.
 - VERIFY. Same-name recent folders now show parent paths. Check long paths at minimum width.
 - VERIFY. The ALU waveform was visible despite an inconclusive activation request. Keep process launch, focus and visible traces separate. Six prepared signals do not establish six displayed traces.
+
+### Session 045 — CLEAN-06 (VERIFY)
+
+The owner saw an empty build/sim and three timestamped VCDs after Clean. The log identifies the latest as a collision output. The local receipt and file metadata are unavailable, so the precise exclusion remains unknown. Normal Clean requires verified identity and content. Legacy review previously asked for all eligible files together, including potentially personal dumps. Individual unchecked choices now precede final confirmation. Test with GTKWave closed.

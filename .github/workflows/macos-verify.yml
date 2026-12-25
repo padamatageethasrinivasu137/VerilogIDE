@@ -53,7 +53,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sample-workspace
-          path: build/sample-workspace.png
+          path: build/sample-workspace*.png
           if-no-files-found: error
           retention-days: 7
       - name: Build unsigned Release

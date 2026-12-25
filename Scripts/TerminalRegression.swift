@@ -61,6 +61,7 @@ struct TerminalRegression {
             let root = URL(fileURLWithPath: CommandLine.arguments[1])
             try cleanupAvailability(app, root: root)
             try editorQuotes()
+            try workspaceStatus(app, scratch: root)
             if CommandLine.arguments.contains("--editor-only") {
                 if ProcessInfo.processInfo.environment["CAPTURE_SAMPLE"] == "1" {
                     try captureSample(app, scratch: root)

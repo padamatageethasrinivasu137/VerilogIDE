@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import SwiftTerm
 
 extension TerminalRegression {
     /// Mount the production wrapper so a regression in makeNSView is visible.
@@ -81,6 +82,34 @@ extension TerminalRegression {
 }
 
 extension TerminalRegression {
+    static func workspaceStatus(_ app: AppState, scratch: URL) throws {
+        func state(running: Bool = false, opening: Bool = false, errors: Int = 0) -> WorkspaceStatus {
+            WorkspaceStatus(running: running, opening: opening, errors: errors,
+                            failed: app.statusFailed, message: app.statusText)
+        }
+        let original = app.statusText
+        defer { app.statusText = original }
+        app.statusText = "Ready"
+        try check("idle status", state() == .ready)
+        try check("diagnostics override Ready", state(errors: 1) == .error)
+        try check("run and viewer progress", state(running: true, errors: 1) == .busy && state(opening: true) == .busy)
+        app.reportFailure("Tool unavailable")
+        try check("failure without diagnostics", state() == .error)
+        app.statusText = "Saved"
+        try check("new message clears failure", state() == .message)
+        let a = scratch.appendingPathComponent("one/demo")
+        let b = scratch.appendingPathComponent("two/demo")
+        try check("recent project ambiguity", recentProjectLabel(a, among: [a]) == "demo" &&
+                  recentProjectLabel(a, among: [a, b]) != recentProjectLabel(b, among: [a, b]))
+        let session = PTYSession(cwd: scratch)
+        let native: NSColor? = session.view.nativeBackgroundColor
+        let background = native?.usingColorSpace(.sRGB)
+        try check("terminal near-black canvas", background.map {
+            abs($0.redComponent - 0.078) < 0.005 && abs($0.greenComponent - 0.098) < 0.005 &&
+            abs($0.blueComponent - 0.118) < 0.005
+        } == true)
+    }
+
     /// Render only the sample workspace view. No desktop capture or screen permission.
     static func captureSample(_ app: AppState, scratch: URL) throws {
         let fm = FileManager.default
@@ -109,18 +138,34 @@ extension TerminalRegression {
         window.contentView = view
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
-        view.layoutSubtreeIfNeeded()
-        view.displayIfNeeded()
-        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
-            throw Failure(check: "allocate workspace snapshot")
-        }
-        view.cacheDisplay(in: view.bounds, to: rep)
-        guard let png = rep.representation(using: .png, properties: [:]) else {
-            throw Failure(check: "encode workspace snapshot")
-        }
         let directory = repo.appendingPathComponent("build", isDirectory: true)
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        try png.write(to: directory.appendingPathComponent("sample-workspace.png"), options: .atomic)
+        func capture(_ name: String, width: Int, height: Int, appearance: NSAppearance.Name) throws {
+            window.appearance = NSAppearance(named: appearance)
+            let size = NSSize(width: CGFloat(width), height: CGFloat(height))
+            window.setContentSize(size)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+            view.layoutSubtreeIfNeeded()
+            view.displayIfNeeded()
+            try check("workspace \(name) content size", view.bounds.size == size)
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                throw Failure(check: "allocate workspace snapshot")
+            }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            guard let png = rep.representation(using: .png, properties: [:]) else {
+                throw Failure(check: "encode workspace snapshot")
+            }
+            print("Captured \(name) at \(rep.pixelsWide)×\(rep.pixelsHigh) pixels")
+            try png.write(to: directory.appendingPathComponent(name + ".png"), options: .atomic)
+        }
+        try capture("sample-workspace", width: 1140, height: 680, appearance: .darkAqua)
+        app.bottomTab = .problems
+        app.showBottomPanel = true
+        for (mode, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", NSAppearance.Name.aqua)] {
+            for (width, height) in [(1280, 820), (960, 600)] {
+                try capture("sample-workspace-\(mode)-\(width)x\(height)", width: width,
+                            height: height, appearance: appearance)
+            }
+        }
     }
 }

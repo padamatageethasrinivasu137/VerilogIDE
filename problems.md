@@ -180,3 +180,9 @@ ED-109/UI-109 owner confirms both fixes working. ED-19 native CI 49567300472 com
 
 - UI-101 (VERIFY). The editor used system colors in dark mode and activating a distant tab could leave its label outside the visible strip. Check the adaptive palette, tab visibility, long filenames and appearance changes on the owner Mac.
 - UI-106 (VERIFY). A fixed 280-point default gave inconsistent proportions on taller windows. Preserve positive saved heights and test double-click reset, extreme drags, panel switches and final output visibility. The owner screenshots show UI-02 with different Explorer widths and the terminal open and closed.
+
+### Session 044 — UI-05 and UI-06
+
+- VERIFY. The owner's screenshots showed the status row stopping at the Explorer and a persistent startup recovery message. Verify the shared row, recovery cancellation, skipped records and error feedback. Recovery data must remain available until handled.
+- VERIFY. Same-name recent folders now show parent paths. Check long paths at minimum width.
+- VERIFY. The ALU waveform was visible despite an inconclusive activation request. Keep process launch, focus and visible traces separate. Six prepared signals do not establish six displayed traces.

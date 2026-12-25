@@ -10,6 +10,21 @@ struct ContentView: View {
     @GestureState private var sidebarDrag: CGFloat = 0
 
     var body: some View {
+        VStack(spacing: 0) {
+            workspace
+            StatusBar()
+        }
+        .navigationTitle(app.windowTitle)
+        .toolbar { MainToolbar(sidebarVisible: $sidebarVisible) }
+        .sheet(item: $app.sheet) { SheetRouter(sheet: $0) }
+        .alert(app.alert?.title ?? "", isPresented: Binding(get: { app.alert != nil }, set: { if !$0 { app.alert = nil } }), presenting: app.alert) { a in
+            if a.actions.isEmpty { Button("OK") {} }
+            ForEach(a.actions) { act in Button(act.title, role: act.role) { act.handler() } }
+        } message: { Text($0.message) }
+        .overlay(alignment: .top) { if app.showPalette { CommandPalette().padding(.top, 60) } }
+    }
+
+    private var workspace: some View {
         GeometryReader { geometry in
             let split = WorkspaceSidebarLayout(availableWidth: Double(geometry.size.width),
                                                preferredWidth: preferredSidebarWidth)
@@ -58,14 +73,6 @@ struct ContentView: View {
             .coordinateSpace(name: "workspace-sidebar-resize")
             .animation(.easeInOut(duration: 0.22), value: sidebarVisible)
         }
-        .navigationTitle(app.windowTitle)
-        .toolbar { MainToolbar(sidebarVisible: $sidebarVisible) }
-        .sheet(item: $app.sheet) { SheetRouter(sheet: $0) }
-        .alert(app.alert?.title ?? "", isPresented: Binding(get: { app.alert != nil }, set: { if !$0 { app.alert = nil } }), presenting: app.alert) { a in
-            if a.actions.isEmpty { Button("OK") {} }
-            ForEach(a.actions) { act in Button(act.title, role: act.role) { act.handler() } }
-        } message: { Text($0.message) }
-        .overlay(alignment: .top) { if app.showPalette { CommandPalette().padding(.top, 60) } }
     }
 }
 
@@ -124,8 +131,6 @@ private struct WorkspaceDetail: View {
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
                 .coordinateSpace(name: "workspace-panel-resize")
             }
-            // Normal layout sibling, not an inset/overlay on an AppKit view.
-            StatusBar()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

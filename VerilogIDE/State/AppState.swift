@@ -45,7 +45,15 @@ final class AppState: ObservableObject {
     // Run state
     @Published var isBusy = false
     @Published var busyLabel = ""
-    @Published var statusText = "Ready"
+    @Published var statusText = "Ready" {
+        didSet { statusFailed = false }
+    }
+    @Published private(set) var statusFailed = false
+
+    func reportFailure(_ message: String) {
+        statusText = message
+        statusFailed = true
+    }
     @Published var diagnostics: [Diagnostic] = []
     @Published var logs: [LogChannel: [LogLine]] = [:]
     @Published var lastVCD: VCDInfo?
@@ -81,6 +89,7 @@ final class AppState: ObservableObject {
     }
     private var pendingRecovery: [UUID: DispatchWorkItem] = [:]
     private var recoveryEnding = false
+    @Published private(set) var availableRecoveryCount = 0
     @Published private(set) var recoveryWarning: String?
 
     init() {
@@ -92,8 +101,7 @@ final class AppState: ObservableObject {
         for u in saved where FileManager.default.fileExists(atPath: u.path) { roots.append(u) }   // restore previous workspace
         refreshTrees(); refreshProject()
         do {
-            let count = try recoveryStore?.identifiers().count ?? 0
-            if count > 0 { statusText = "Unsaved recovery available — File Operations → Recover Unsaved Documents…" }
+            availableRecoveryCount = try recoveryStore?.identifiers().count ?? 0
         } catch { recoveryWarning = error.localizedDescription }
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.flushDocumentRecovery() }
@@ -424,6 +432,7 @@ final class AppState: ObservableObject {
         do {
             let existingIDs = Set(tabs.map(\.id))
             let ids = try recoveryStore.identifiers().filter { !existingIDs.contains($0) }
+            availableRecoveryCount = ids.count
             var records: [DocumentRecovery] = []
             var failures: [String] = []
             for id in ids {
@@ -463,6 +472,7 @@ final class AppState: ObservableObject {
                 restored.append(tab)
             }
             if let last = restored.last { activate(last); synchronizeDirectoryWatchers() }
+            availableRecoveryCount = ids.count - restored.count
             statusText = "Recovered \(restored.count) unsaved document(s)"
             if !failures.isEmpty { showError("Some recovery files were not restored", failures.joined(separator: "\n")) }
         } catch { showError("Recovery failed", error.localizedDescription) }

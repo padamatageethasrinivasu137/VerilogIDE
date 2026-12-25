@@ -103,7 +103,7 @@ extension AppState {
 
             guard !cancelRequested else { statusText = "Stopped."; return }
             if autoSave {
-                guard saveAll() else { statusText = "Simulation canceled — save failed"; return }
+                guard saveAll() else { reportFailure("Simulation canceled — save failed"); return }
             } else if dirtyCount > 0 {
                 log(.sim, LogLine("Unsaved editor changes are NOT part of this simulation.", .info))
             }
@@ -298,7 +298,8 @@ extension AppState {
         recordHistory("Simulation", started: started, success: outcome.success,
                       summary: "\(plan.testbench.name): \(outcome.summary)", root: plan.projectRoot)
         if !outcome.success {
-            statusText = outcome.summary
+            if cancelRequested { statusText = outcome.summary }
+            else { reportFailure(outcome.summary) }
             if outcome.diagnostics.contains(where: { $0.severity == .error }) { bottomTab = .problems }
             return
         }
@@ -458,8 +459,8 @@ extension AppState {
                 }
                 let focusMessage = focusRequested
                     ? "macOS activation requested for the GTKWave process."
-                    : "macOS could not activate an identified GTKWave process."
-                log(.sim, LogLine("\(message) \(focusMessage) Prepared \(min(400, chosen.count)) ordered signals; window visibility is not verified.", .info))
+                    : "The IDE could not confirm a focus request. GTKWave may already be visible."
+                log(.sim, LogLine("\(message) \(focusMessage) Prepared \(min(400, chosen.count)) ordered signals. Check GTKWave for the displayed traces.", .info))
                 if case .reusedNeedsManualReload = result, let diagnostic = waveform.reloadDiagnostic(for: url) {
                     log(.sim, LogLine("GTKWave reload diagnostic: \(diagnostic)", .info))
                 }

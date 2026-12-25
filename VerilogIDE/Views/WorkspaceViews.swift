@@ -30,22 +30,57 @@ struct MainToolbar: ToolbarContent {
     }
 }
 
+enum WorkspaceStatus: Equatable {
+    case busy, error, ready, message
+
+    init(running: Bool, opening: Bool, errors: Int, failed: Bool, message: String) {
+        if running || opening { self = .busy }
+        else if errors > 0 || failed { self = .error }
+        else if message == "Ready" { self = .ready }
+        else { self = .message }
+    }
+}
+
 struct StatusBar: View {
     @EnvironmentObject var app: AppState
     var body: some View {
         HStack(spacing: 8) {
-            if app.isBusy { ProgressView().controlSize(.small) }
+            let state = WorkspaceStatus(running: app.isBusy, opening: app.isOpeningWaveform,
+                                        errors: app.errorCount, failed: app.statusFailed, message: app.statusText)
+            switch state {
+            case .busy:
+                ProgressView().controlSize(.small)
+                Text(app.isOpeningWaveform ? "Opening waveform…" :
+                     app.statusText == "Ready" ? "Working…" : app.statusText)
+            case .error:
+                Label("Error", systemImage: "xmark.octagon.fill").foregroundStyle(.red)
+                if app.statusText != "Ready" { Text(app.statusText).help(app.statusText) }
+            case .ready:
+                Label { Text("Ready") } icon: {
+                    Image(systemName: "circle.fill").foregroundStyle(.green)
+                }
+            case .message:
+                Text(app.statusText).help(app.statusText)
+            }
+            if app.availableRecoveryCount > 0 {
+                Button { app.recoverUnsavedDocuments() } label: {
+                    Label("Recover (\(app.availableRecoveryCount))", systemImage: "clock.arrow.circlepath")
+                }
+                .buttonStyle(.link)
+                .help("Review unsaved documents before restoring them")
+                .fixedSize()
+            }
             if let warning = app.recoveryWarning {
                 Image(systemName: "exclamationmark.shield.fill")
                     .foregroundStyle(.orange)
                     .help("Document recovery: " + warning)
                     .accessibilityLabel("Document recovery warning: " + warning)
             }
-            Text(app.statusText).lineLimit(1).truncationMode(.tail).help(app.statusText)
             Spacer(minLength: 8)
             if let tab = app.activeTab { EditorStatus(tab: tab).fixedSize(horizontal: true, vertical: false) }
-            if app.errorCount > 0 { Label("\(app.errorCount)", systemImage: "xmark.octagon.fill").foregroundStyle(.red) }
+            if app.errorCount > 0 { Text("Errors: \(app.errorCount)").fixedSize().foregroundStyle(.red) }
         }
+        .lineLimit(1)
         .font(.caption).padding(.horizontal, 12)
         .frame(height: 24)
         .frame(maxWidth: .infinity)
@@ -586,6 +621,12 @@ struct EditorPane: View {
         .clipped()
     }
 }
+func recentProjectLabel(_ url: URL, among projects: [URL]) -> String {
+    let name = url.lastPathComponent
+    guard projects.contains(where: { $0.path != url.path && $0.lastPathComponent == name }) else { return name }
+    return name + " — " + (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
+}
+
 struct WelcomeView: View {
     @EnvironmentObject var app: AppState
     var body: some View {
@@ -600,7 +641,10 @@ struct WelcomeView: View {
             if !app.recentProjects.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Recent").font(.caption).foregroundStyle(.secondary)
-                    ForEach(app.recentProjects.prefix(5), id: \.self) { u in Button(u.lastPathComponent) { app.addRoot(u) }.buttonStyle(.link) }
+                    ForEach(app.recentProjects.prefix(5), id: \.self) { u in
+                        Button(recentProjectLabel(u, among: app.recentProjects)) { app.addRoot(u) }
+                            .buttonStyle(.link).lineLimit(1).truncationMode(.middle).help(u.path)
+                    }
                 }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(nsColor: .textBackgroundColor))

@@ -5,8 +5,8 @@
 - Date: 2026-12-25
 - Branch: main (direct implementation checkpoints authorized by owner)
 - Source baseline: [840a338cae41295f5c32a383ada9d07668f87cbe](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe)
-- Current phase: P06 UI-03 editor and UI-04 bottom panel. Earlier acceptance gates remain open.
-- Next action: review editor colors, overflow tabs and panel sizing on the owner Mac. ED-22 physical keyboard checks remain open.
+- Current phase: P06 UI-05 status and UI-06 visual checks. Earlier acceptance gates remain open.
+- Next action: review the resized sample views and test status, recovery, terminal selection, fullscreen and Retina on the owner Mac. ED-22 physical keyboard checks remain open.
 - Governing files: [plan.md](plan.md), [checklist.md](checklist.md), [problems.md](problems.md).
 - Release target: v1.0.0 simulation-focused native macOS IDE, matching owner's approved dark workspace reference.
 
@@ -365,3 +365,11 @@ Append, do not erase previous session evidence. Keep this current handoff accura
 - CoreTests covers resizing, automatic and saved heights, hidden panels and invalid deltas. EditorRegression checks dark canvas and keyword RGB values, the system light background and primary tab order. Review light/dark and increased contrast, switch among overflow tabs, drag the divider, double-click and reopen the workspace. No release gate advanced.
 
 - [Actions 51801004643](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/51801004643) passed at [f6f335f](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/f6f335ff4fb81d635b70dff2b7477ce5eda9434a). Intel macOS passed 52 core tests, six Icarus fixtures, 18 native checks and unsigned Debug and Release builds. Linux passed the sample job. Both panel tests and the four new appearance and tab checks passed. Xcode skipped AppIntents metadata extraction. Actions warned about deprecated Node 20 targets. The probe does not verify gestures, actual tab overflow scrolling, VoiceOver or Apple Silicon behavior.
+
+## Session 044
+
+2026-12-25. Baseline 8ce7d46. The owner reported UI-01 and UI-02 working generally. Screenshots show different Explorer widths, two editor tabs, dark syntax colors, a hidden and visible bottom panel and real pwd output. These observations leave detailed acceptance checks open.
+
+- UI-05 moves status below both columns. Progress covers simulation and waveform launch. Diagnostics and failed runs suppress Ready. Recovery has a separate count and opens the existing review dialog. Skipped records remain available. Same-name recent folders include their parent path.
+- The owner's ALU log shows a successful run through 20,480 ns and a separate VCD that preserved the existing file. GTKWave showed four traces for that file. Neither automatic focus nor ALU correctness follows from that evidence. The log now explains that GTKWave may already be visible.
+- UI-06 extends CAPTURE_SAMPLE=1 with dark and light 1280×820 and 960×600 content captures using the Problems panel. The original 1140×680 sample remains. The probe resizes a native hosting view without capturing the desktop or starting a shell. Check window chrome, Retina, fullscreen, terminal selection and scrollback, recovery cancellation and narrow layouts separately. No release decision.

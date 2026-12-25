@@ -84,8 +84,8 @@ Baseline: 840a338, 2026-12-13. P00–P02 acceptance pending. P03–P05 have part
 - [ ] UI-02 Full-height EXPLORER sidebar with approximately 26% reference width, hierarchy, muted blue selection and resizable width. [Session 040](report.md#session-040) adds automatic sizing and a heading. Owner confirms Explorer operation at two widths. Detailed persistence and accessibility review remains open.
 - [ ] UI-03 Active editor tabs with blue top accent; native monospaced code, line gutter and reference dark palette. [Session 043](report.md#session-043) adds adaptive colors and active tab scrolling. Visual acceptance pending.
 - [ ] UI-04 Shared persisted panel height, bounded drag layout, fixed-height tab/action headers and blue active underline implemented; [Session 043](report.md#session-043) adds automatic height and active panel scrolling. Owner tab-switch/resize acceptance pending.
-- [ ] UI-05 Near-black terminal, real prompt/output, native selection; full-width status bar with live Ready/error/busy and Ln/Col/encoding/language.
-- [ ] UI-06 Actual screenshots at reference-like 1280×820, minimum 960×600, Retina, resize, fullscreen, light/dark; owner visual acceptance.
+- [ ] UI-05 Near-black terminal, real prompt/output, native selection; full-width status bar with live Ready/error/busy and Ln/Col/encoding/language. [Session 044](report.md#session-044) adds the shared status row and recovery action. Native selection and status transitions need owner review.
+- [ ] UI-06 Actual screenshots at reference-like 1280×820, minimum 960×600, Retina, resize, fullscreen, light/dark; owner visual acceptance. [Session 044](report.md#session-044) adds a resized AppKit content capture matrix. Window chrome, Retina and fullscreen remain manual.
 - [ ] INT-01 Menu/shortcut/focus integration; accessibility labels, keyboard navigation, readable contrast.
 - [ ] INT-02 End-to-end create/edit/save/run/diagnose/waveform/terminal/clean/reopen and workspace restoration.
 - [ ] P06-GATE Owner reference and integrated workflow verified.

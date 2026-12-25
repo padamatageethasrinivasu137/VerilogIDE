@@ -2,7 +2,7 @@
 
 **Established:** 2026-12-13  
 **Source baseline:** [840a338](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe) (owner's integrated Mac source).  
-**Status:** P06 UI-03 and UI-04 implementation under native review. CLEAN-06 corrected. P03–P05 have native Mac regression coverage. Earlier acceptance gates remain open. Automatic retention requires opt-in and matching build receipts. Legacy cleanup always requires individual path review.
+**Status:** P06 UI-05 status and UI-06 visual verification in progress. Review native workspace captures and owner interaction checks before UI acceptance. CLEAN-06 corrected. P03–P05 have native Mac regression coverage. Earlier acceptance gates remain open. Automatic retention requires opt-in and matching build receipts. Legacy cleanup always requires individual path review.
 **Authority:** Owner's scope and approved dark workspace reference supplied 2026-12-13. This document governs development; [checklist.md](checklist.md) is the acceptance ledger, [problems.md](problems.md) the defect register, and [report.md](report.md) the session log.
 
 ## 1. Product and non-goals

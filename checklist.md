@@ -175,3 +175,15 @@ Session 036 — P04 implemented and unit tested in part. Debug and Release built
 
 - [x] REL-05a Owner authorized MIT for original code, audited current repository dependencies, verified pinned SwiftTerm notice matches upstream, and documented external tools and scope. See [third-party audit](THIRD_PARTY_NOTICES.md).
 - [ ] REL-05b Verify both notices in an actual candidate application, review resolved/embedded dependencies, source/assets and distribution/signing requirements. REL-05 and REL-06 remain open.
+
+## Documentation phase — DOCS
+
+- [x] DOCS-01 Current main and implementation reviewed; prior test evidence recorded.
+- [x] DOCS-02 Installation and quick-start draft with isolated existing fixture instructions.
+- [x] DOCS-03 Workspace, editor, file operations, settings and focus-aware keyboard draft.
+- [x] DOCS-04 Simulation, VCD, troubleshooting, FAQ and two existing CI-checked circuit fixtures; manual expected truth tables distinguished from assertions.
+- [x] DOCS-05 Developer guide, index, README/contribution/release navigation and relative link/anchor verification.
+- [ ] DOCS-06 Expand progressive tutorials with assertion-based tests and CI.
+- [ ] DOCS-07 Candidate Mac beginner walkthrough, minimum toolchain, physical shortcuts/accessibility and final screenshots.
+- [ ] DOCS-08 New-user/owner documentation review and decide on searchable site.
+- [ ] DOCS-GATE Accepted documentation for stable release; P06/P07 gates unchanged.

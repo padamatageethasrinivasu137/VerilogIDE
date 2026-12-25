@@ -328,3 +328,24 @@ Append, do not erase previous session evidence. Keep this current handoff accura
 - Owner authorized the standard MIT license for original code, Copyright (c) 2026 Padamata Geetha Srinivasu, and confirmed intent to keep official VerilogIDE free and open source. Audited main at 1429e24; details and upstream links in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). No identified dependency blocker for this source license. Existing third-party notice and dependency revision preserved.
 - Added root LICENSE, updated README, contribution and release documents, and recorded the decision in plan/checklist/problems. Added root LICENSE to application resources and a build-script comparison for both license files. No application logic, dependencies, samples or acceptance criteria changed.
 - Static checks: all 94 fetched text byte lengths match the tree, SwiftTerm notice equality passed, relative Markdown link targets resolved, license header/resource references checked, and bash -n on Scripts/build_app.sh passed. Current tree and upstream manifest/notice reviewed; repository commit authors associated with the owner account. Source-level checks only, not a comprehensive external code-origin or historical asset audit. Native build and candidate bundle verification required; REL-05/06 and all prior acceptance gates remain open. No release or v1.0.0 tag created. Next development task unchanged: P06 native acceptance.
+
+## Session 042 — 2026-12-25 / DOCS-01–05
+
+- Audited public main at 0904308 (MIT license checkpoint), read the previous
+  documentation, four governance documents and implementation of workspace,
+  editor, file/recovery, terminal, tool, simulation and VCD workflows. Added
+  a reader index and 12 child guides, including two learning circuits based
+  on existing checked-in fixtures, not a new untested HDL library.
+- Updated README navigation, historic README notice, TRY_IT, contributor and
+  release docs. Source and existing samples unchanged; license and third-party
+  terms preserved. The prior [Linux CI sample job](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/51788103183/job/160103080768)
+  at 0904308 passed its six Icarus checks. The manually added MUX exercise and
+  truth-table observations are not assertion-based test results. No fresh
+  Icarus, Swift or Xcode available locally in this Linux environment.
+- Static documentation validation: 173 relative links including 11 Markdown heading anchors resolved against the audited recursive tree plus the proposed documents; 31 external links were not exhaustively live-tested. The baseline native CI step for core/samples/Debug/editor input also reported success (same Actions run, Release step still underway at review). No new Mac or Icarus run claimed locally.
+- DOCS-06/07/08 and DOCS-GATE remain open: progressive verified exercises, fresh
+  Mac walkthrough, physical keyboard/accessibility, minimum toolchain review,
+  actual candidate images and new-user/owner review. The earlier native image
+  is explicitly labeled as historical. No site published or release tag.
+- Next remains P06 UI acceptance; documentation verification runs independently,
+  with no acceptance gates silently closed.

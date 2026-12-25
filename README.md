@@ -13,7 +13,14 @@ VerilogIDE is free and open source. Original project code is licensed under the
 Third-party components retain their own terms; see [third-party notices](THIRD_PARTY_NOTICES.md).
 The official project is intended to remain free; MIT also allows commercial reuse.
 
-![VerilogIDE source editor and project explorer showing the mux2 testbench on macOS](docs/sample-workspace.png)
+**New here?** Start with the [documentation home](docs/index.md), then follow the
+[installation guide](docs/installation.md) and [first simulation walkthrough](docs/quick-start.md).
+Learn with [two included circuits](docs/tutorials/basic-circuits.md) or consult
+[troubleshooting](docs/troubleshooting.md).
+
+![Earlier native CI capture of VerilogIDE source editor and project explorer showing the mux2 testbench on macOS](docs/sample-workspace.png)
+
+*Earlier native CI sample capture. Updated release-candidate screenshots are pending.*
 
 ## Quick start
 
@@ -78,6 +85,16 @@ Try the [student testing guide](docs/TRY_IT.md), [report a bug](https://github.c
 or [suggest a feature](https://github.com/padamatageethasrinivasu137/VerilogIDE/issues/new?template=feature.yml).
 See [contributing](CONTRIBUTING.md) for focused checks and [release preparation](docs/RELEASE.md)
 for the remaining review steps. FPGA workflows are outside the current scope.
+
+## Documentation
+
+| For users | For contributors |
+| --- | --- |
+| [Workspace and editor](docs/user-guide.md) | [Developer guide](docs/developer-guide.md) |
+| [Project management](docs/project-management.md) | [Contribution guide](CONTRIBUTING.md) |
+| [Simulation](docs/simulation.md) and [waveforms](docs/waveform-viewer.md) | [Release checklist](docs/RELEASE.md) |
+| [Settings](docs/settings.md) and [keyboard shortcuts](docs/keyboard-shortcuts.md) | [Security](SECURITY.md) |
+| [Troubleshooting](docs/troubleshooting.md) and [FAQ](docs/faq.md) | [Third-party notices](THIRD_PARTY_NOTICES.md) |
 
 ## Project layout
 

@@ -165,3 +165,13 @@ ED-109/UI-109 owner confirms both fixes working. ED-19 native CI 49567300472 com
 ### Session 041 — 2026-12-25
 
 - REL-05 (VERIFY) — No identified source-level licensing blocker for owner-authorized MIT. The SwiftTerm notice matches upstream at its pinned revision. See [third-party notices](THIRD_PARTY_NOTICES.md). Candidate binary contents, resolved packages, external redistribution rights if packaging changes, signing and notarization still require verification before release.
+
+### Session 042 — 2026-12-25
+
+- DOCS-07 (VERIFY) — Earlier workspace image predates the current Explorer/toolbar
+  layout. Guides label it as historical; no invented screenshot or current native
+  acceptance. Repeat the fresh-user install simulator/GTKWave walkthrough and
+  capture real current panels after UI acceptance.
+- DOCS-06 (OPEN) — Existing Icarus fixtures verify compilation/run and expected
+  output structure, not exhaustive output assertions. New progressive exercises
+  require self-checking HDL and CI evidence before being advertised as verified.

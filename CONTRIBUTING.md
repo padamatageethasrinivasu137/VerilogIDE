@@ -18,6 +18,14 @@ it happens on typing, paste or both. Use the
 [bug form](https://github.com/padamatageethasrinivasu137/VerilogIDE/issues/new?template=bug.yml)
 for ordinary defects. See [SECURITY.md](SECURITY.md) for sensitive reports.
 
+## Documentation changes
+
+Start at the [documentation home](docs/index.md) and update relevant guides
+when a visible command, menu, option or output changes. Verify relative
+links/anchors, use checked fixtures, note the tested revision, and mark
+unverified manual steps. Do not label earlier screenshots as current or
+share screenshots of private designs. See the [developer guide](docs/developer-guide.md).
+
 ## Before proposing a change
 
 1. Branch from current main. Keep the diff focused on one problem.

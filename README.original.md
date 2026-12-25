@@ -1,5 +1,7 @@
 # Verilog IDE for macOS
 
+> Historical README retained for development context. Its FPGA features and prior install instructions are not current release guidance. Begin with the [current documentation](docs/index.md).
+
 A native SwiftUI/AppKit IDE for Verilog/SystemVerilog: edit → simulate with **Icarus Verilog** → view in **GTKWave**,
 plus an AMD/Xilinx FPGA flow (**any part number**, Vivado through a remote Linux/Windows host, optional open-source flow),
 a real PTY terminal, a pin planner and hardware programming through openFPGALoader.

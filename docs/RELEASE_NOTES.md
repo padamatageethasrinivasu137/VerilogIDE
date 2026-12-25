@@ -23,6 +23,14 @@ These changes are on the development branch. A stable version has yet to be publ
   Local build scripts do not install into Applications or provide a signed,
   notarized distribution.
 
+## Documentation
+
+A structured [documentation home](index.md) now links the installation and
+beginner walkthrough, project/editor, simulation, waveforms, settings,
+troubleshooting, tutorials and developer guides. They describe the development
+build, not a stable release. Release-candidate screenshots and a physical
+Mac beginner walkthrough remain pending.
+
 ## Before release
 
 See the [release checklist](RELEASE.md) and [acceptance ledger](../checklist.md).

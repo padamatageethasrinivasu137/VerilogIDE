@@ -1,7 +1,7 @@
 # Try VerilogIDE with a small circuit
 
-Start with the [mux demo](../README.md#first-simulation) in a fresh checkout.
-Use a spare copy for experiments. Record the commit with
+Start with the [first simulation walkthrough](quick-start.md) using a spare
+copy of the source/testbench files (not the version-controlled fixtures). Record the commit with
 `git rev-parse --short HEAD` before you start.
 
 1. Open the module and testbench in separate tabs. Find the assignment to

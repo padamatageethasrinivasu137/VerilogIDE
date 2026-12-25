@@ -111,6 +111,27 @@ code and free official distribution. See [LICENSE](LICENSE) and
 [third-party audit](THIRD_PARTY_NOTICES.md). Binary distribution review and
 all release acceptance gates remain open.
 
+## Documentation phase (DOCS, parallel preparation for P07)
+
+2026-12-25 owner authorized a comprehensive beginner and developer documentation
+set. This work does not supersede P06 implementation or native acceptance.
+Use [docs/index.md](docs/index.md) as the reader entry point and the following
+bounded tasks:
+
+- DOCS-01: Audit actual implementation, current dependency/build scope and prior evidence. Keep development-stage limitations explicit.
+- DOCS-02: Installation, tools, update/recovery and first simulation, with a disposable sample copy.
+- DOCS-03: Workspace, project/files, editor, terminal, preferences and focus-aware keyboard reference.
+- DOCS-04: Simulation, VCD/GTKWave, troubleshooting, FAQ and beginner circuits using known fixtures.
+- DOCS-05: Developer architecture, reproducible commands, contributor/release guidance and documentation link checks.
+- DOCS-06: Expand progressive tutorials (half/full adder, counter, FSM and ALU) with self-checking testbenches and CI evidence.
+- DOCS-07: Repeat all beginner steps on a clean candidate Mac, verify minimum supported platform/toolchain and physical shortcuts, and obtain actual current screenshots of workspace, settings, toolchain, simulation, Signals and external waveform. Mark older images as historical; remove private data.
+- DOCS-08: Obtain a new-user review and maintain guide/fixture evidence with each UI or workflow change. Consider a searchable documentation site after the content and release candidate are accepted; no publishing authorization assumed.
+
+DOCS-GATE: All guides source-reviewed, links and example checks pass, native
+walkthrough and current screenshots approved, known limitations documented
+and maintainer/user review recorded before stable release. Do not mark
+manual tasks accepted from CI alone.
+
 ## 6. Release criteria
 
 Every required checkbox in checklist.md is verified, all P0/P1 issues resolved or explicitly owner-approved non-blocking deferrals, no known data-loss defect, actual macOS Xcode build and native interactions verified, actual Icarus sample and regression simulations pass, reference workspace accepted by owner, and installation/recovery documentation complete. Tagging and merging release require owner approval. No FPGA feature work in v1.

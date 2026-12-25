@@ -18,6 +18,11 @@ the maintainer. The [acceptance ledger](../checklist.md) records actual results.
   existing installation with sample files. Test missing tools, denied access,
   save conflicts, unsaved quit, crash recovery and relaunch. Confirm that
   unexpected files survive Clean. Preserve backups and the previous build.
+- Walk through the [beginner documentation](index.md) from a fresh disposable
+  checkout on the candidate Mac build; verify install/update, tool discovery,
+  first simulation, file/recovery workflows and waveform reading. Refresh
+  actual screenshots and label the candidate revision; ensure tutorial and
+  shortcut claims match the app. Keep the DOCS gate open until reviewed.
 - Review the [defect register](../problems.md) and resolve remaining release
   blockers or record explicit owner decisions. Original code is MIT-licensed;
   review [third-party notices](../THIRD_PARTY_NOTICES.md), inspect resolved dependencies

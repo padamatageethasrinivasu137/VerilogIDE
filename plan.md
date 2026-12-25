@@ -106,7 +106,10 @@ substitutions off there without changing system defaults, existing files or
 terminal behavior. Exercise the actual AppKit view and a saved HDL example.
 BASE-107 needs independent sample checks and an alternate macOS runner.
 Prepare onboarding, feedback and release documents alongside the existing
-acceptance gates. Project licensing is pending the owner's decision.
+acceptance gates. On 2026-12-25 the owner authorized MIT for original project
+code and free official distribution. See [LICENSE](LICENSE) and
+[third-party audit](THIRD_PARTY_NOTICES.md). Binary distribution review and
+all release acceptance gates remain open.
 
 ## 6. Release criteria
 

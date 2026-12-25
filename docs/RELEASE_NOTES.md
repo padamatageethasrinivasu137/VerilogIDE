@@ -26,4 +26,6 @@ These changes are on the development branch. A stable version has yet to be publ
 ## Before release
 
 See the [release checklist](RELEASE.md) and [acceptance ledger](../checklist.md).
-Licensing, owner review and distribution decisions are pending.
+Original project code is now [MIT-licensed](../LICENSE) and the official project
+is intended to remain free. See [third-party notices](../THIRD_PARTY_NOTICES.md).
+Owner review, binary distribution checks and stable release approval remain pending.

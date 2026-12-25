@@ -19,8 +19,11 @@ the maintainer. The [acceptance ledger](../checklist.md) records actual results.
   save conflicts, unsaved quit, crash recovery and relaunch. Confirm that
   unexpected files survive Clean. Preserve backups and the previous build.
 - Review the [defect register](../problems.md) and resolve remaining release
-  blockers or record explicit owner decisions. Confirm licensing, third-party
-  notices, distribution signing and notarization before distributing an app.
+  blockers or record explicit owner decisions. Original code is MIT-licensed;
+  review [third-party notices](../THIRD_PARTY_NOTICES.md), inspect resolved dependencies
+  and the candidate's embedded libraries, and compare its bundled LICENSE and
+  LICENSE-SwiftTerm.txt to their source files. Review distribution signing and
+  notarization before distributing an app. Re-audit any newly bundled tools/assets.
 - Obtain maintainer approval of the revision and screenshots before tagging.
   Publish release notes, supported platforms, known limitations, update
   instructions and checksums for any distributed artifacts.

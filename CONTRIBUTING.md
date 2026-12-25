@@ -1,9 +1,12 @@
 # Contributing to VerilogIDE
 
 VerilogIDE targets local Verilog and SystemVerilog simulation on macOS. Small
-reproducible bug reports are especially useful during development. The project
-license is pending. Please discuss proposed contributions in an issue before
-sending code and share only material you have permission to publish.
+reproducible bug reports are especially useful during development. The project is
+[MIT-licensed](LICENSE). Please discuss proposed contributions in an issue
+before sending code. By submitting original contributions for inclusion you
+agree to their distribution under MIT; share only material you have permission
+to publish. Identify third-party material and its license, retain all required
+notices, and update [third-party notices](THIRD_PARTY_NOTICES.md) for dependencies.
 
 ## Try the editor
 

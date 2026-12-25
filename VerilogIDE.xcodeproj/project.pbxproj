@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A0E400000000000000000006 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = A0E400000000000000000007 /* LICENSE */; };
 		A0E400000000000000000001 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = A0E400000000000000000002 /* SwiftTerm */; };
 		A0E400000000000000000004 /* LICENSE-SwiftTerm.txt in Resources */ = {isa = PBXBuildFile; fileRef = A0E400000000000000000005 /* LICENSE-SwiftTerm.txt */; };
 		0428D843A350371BA473294E /* AppState+Run.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5931C3F6241AFD1008BED22 /* AppState+Run.swift */; };
@@ -25,6 +26,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		A0E400000000000000000007 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
 		A0E400000000000000000005 /* LICENSE-SwiftTerm.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LICENSE-SwiftTerm.txt"; sourceTree = "<group>"; };
 		06937216FAF928675E337979 /* Samples */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Samples; sourceTree = "<group>"; };
 		0982F65A98FA9182E1E386CD /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
@@ -129,6 +131,7 @@
 				F09C7CE00DFF254AB1B0DFAF /* VerilogIDE */,
 				7D95C68B9BA8A69429834139 /* Packages */,
 				06937216FAF928675E337979 /* Samples */,
+				A0E400000000000000000007 /* LICENSE */,
 				C3BBE33D2D6E650AB8728D33 /* Scripts */,
 				328EC33DF3954DC9B83FA285 /* Products */,
 			);
@@ -241,6 +244,7 @@
 			files = (
 				3B65649F3A3EB77F5888203C /* Samples in Resources */,
 				A0E400000000000000000004 /* LICENSE-SwiftTerm.txt in Resources */,
+				A0E400000000000000000006 /* LICENSE in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

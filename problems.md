@@ -161,3 +161,7 @@ ED-109/UI-109 owner confirms both fixes working. ED-19 native CI 49567300472 com
 ### Session 040 — 2026-12-25
 
 - UI-101 / UI-02 (VERIFY). The fixed default gave 260 of 1280 points and the upper bound omitted the divider. The layout now accounts for the handle before allocating Explorer space. Check the new heading, native selection color, long names, double-click reset and resizing with an expanded project on macOS.
+
+### Session 041 — 2026-12-25
+
+- REL-05 (VERIFY) — No identified source-level licensing blocker for owner-authorized MIT. The SwiftTerm notice matches upstream at its pinned revision. See [third-party notices](THIRD_PARTY_NOTICES.md). Candidate binary contents, resolved packages, external redistribution rights if packaging changes, signing and notarization still require verification before release.

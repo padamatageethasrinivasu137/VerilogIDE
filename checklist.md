@@ -169,4 +169,9 @@ Session 036 — P04 implemented and unit tested in part. Debug and Release built
 - [x] ED-22a Production editor key-event regression and Unicode preservation passed on Intel macOS at ee36f0d. See [session 038](report.md).
 - [ ] ED-22 Verify straight quote entry on a Mac with system smart quotes enabled, including tab changes, save/reopen, paste and undo. See [manual steps](CONTRIBUTING.md#before-proposing-a-change).
 - [x] BASE-107 Intel runner completed the native CI workflow at ee36f0d. Reviewed the generated sample image. See [session 038](report.md). Owner review and Apple Silicon checks remain separate.
-- [ ] REL-05/06 Review the [candidate checklist](docs/RELEASE.md) and [development notes](docs/RELEASE_NOTES.md). Licensing, owner visual review and tagging remain pending.
+- [ ] REL-05/06 Review the [candidate checklist](docs/RELEASE.md) and [development notes](docs/RELEASE_NOTES.md). At session 038, licensing, owner visual review and tagging were pending; see session 041 for the subsequent licensing decision.
+
+## Session 041 — licensing
+
+- [x] REL-05a Owner authorized MIT for original code, audited current repository dependencies, verified pinned SwiftTerm notice matches upstream, and documented external tools and scope. See [third-party audit](THIRD_PARTY_NOTICES.md).
+- [ ] REL-05b Verify both notices in an actual candidate application, review resolved/embedded dependencies, source/assets and distribution/signing requirements. REL-05 and REL-06 remain open.

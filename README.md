@@ -8,9 +8,10 @@ supports HDL indentation, module navigation, find and replace, and a built-in
 terminal. SystemVerilog simulation support depends on Icarus.
 
 **Development build.** See [development notes](docs/RELEASE_NOTES.md) for recent changes.
-The project license is undecided. The bundled
-[SwiftTerm notice](VerilogIDE/Resources/LICENSE-SwiftTerm.txt) applies to
-that dependency.
+VerilogIDE is free and open source. Original project code is licensed under the
+[MIT License](LICENSE), Copyright (c) 2026 Padamata Geetha Srinivasu.
+Third-party components retain their own terms; see [third-party notices](THIRD_PARTY_NOTICES.md).
+The official project is intended to remain free; MIT also allows commercial reuse.
 
 ![VerilogIDE source editor and project explorer showing the mux2 testbench on macOS](docs/sample-workspace.png)
 

@@ -191,3 +191,7 @@ Session 036 — P04 implemented and unit tested in part. Debug and Release built
 ### Session 045 follow-up
 
 - [ ] CLEAN-06. On a disposable copy with an original dump and two timestamped dumps, check that legacy review starts empty. Select one, cancel confirmation and verify all three survive. Repeat and confirm only that one disappears. See [Session 045](report.md#session-045).
+
+
+- [ ] CLEAN-07 Four cleanup scopes: verify independent build and VCD deletion, preview sizes, cancellation, selected-only advanced binary removal, preservation of hidden/late files, scripts, GTKWave settings, sources, recovery and debug bundles; regress original 53 tests.
+- [ ] ED-21 Expanded indentation: nested for/foreach and begin, always @*, property/assertion, forward class, extern method, UDP table and matching end keywords; physical typing and multi-line controls on owner Mac.

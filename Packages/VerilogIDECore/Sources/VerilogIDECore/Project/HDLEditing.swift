@@ -166,6 +166,10 @@ public enum HDLEditing {
         "module":"endmodule", "macromodule":"endmodule", "function":"endfunction", "task":"endtask",
         "generate":"endgenerate", "fork":"join", "interface":"endinterface",
         "package":"endpackage", "class":"endclass", "program":"endprogram",
+        "primitive":"endprimitive", "table":"endtable", "specify":"endspecify",
+        "property":"endproperty", "sequence":"endsequence", "covergroup":"endgroup",
+        "clocking":"endclocking", "checker":"endchecker", "config":"endconfig",
+        "randsequence":"endsequence",
         "(" : ")", "[" : "]", "{" : "}"
     ]
     private struct Frame {
@@ -206,10 +210,42 @@ public enum HDLEditing {
         var currentTokens: [String] = []
         var lastAnchorLine = 0
         var anchor = ""
+        var lineWords: [String] = []
+        var previousWords: [String] = []
+        var previousIndent = ""
+        let controls: Set<String> = ["if","else","for","foreach","while","repeat","forever","always","always_ff","always_comb","always_latch","initial","final","do"]
+        func controlHeader(_ words: [String]) -> Bool {
+            guard let first = words.first, controls.contains(first), !words.contains("begin") else { return false }
+            var depth = 0
+            for word in words {
+                if word == "(" { depth += 1 }
+                if word == ")" { depth -= 1 }
+                if word == ";" && depth == 0 { return false }
+            }
+            guard depth == 0 else { return false }
+            return words.last == ")" || words.count == 1 ||
+                (["always", "always_comb", "always_ff", "always_latch"].contains(first) && words.last == "*")
+        }
+        func opensBlock(_ word: String, earlier: [String], prior: String) -> Bool {
+            if word == "fork" && ["disable","wait"].contains(prior) { return false }
+            // Assertion uses, forward declarations and method prototypes do
+            // not open lexical declaration blocks.
+            if ["property", "sequence"].contains(word) && !earlier.isEmpty &&
+                !earlier.allSatisfy({ ["local", "protected", "static", "automatic"].contains($0) }) { return false }
+            if word == "class" && earlier.contains("typedef") { return false }
+            if word == "interface" && earlier.contains("virtual") { return false }
+            if ["function", "task"].contains(word) &&
+                earlier.contains(where: { ["extern","pure","import","export","typedef","with"].contains($0) }) { return false }
+            if word == "clocking" && earlier.contains("default") { return false }
+            return true
+        }
         let closingTokens = Set(closers.values).union(["join_any", "join_none"])
-        for token in before {
+        for (index, token) in before.enumerated() {
             let tokenLine = map.position(at: token.range.location).line
             if tokenLine != lastAnchorLine {
+                previousWords = lineWords
+                previousIndent = anchor
+                lineWords = []
                 anchor = leading(ns.substring(with: map.range(forLine: tokenLine)))
                 lastAnchorLine = tokenLine
             }
@@ -221,10 +257,18 @@ public enum HDLEditing {
                     stack.removeLast()
                 }
             } else if let close = closers[token.text],
-                      !(token.text == "fork" && ["disable","wait"].contains(prior)) {
-                stack.append(Frame(close: close, line: tokenLine, indent: tokenLine == line ? corrected ?? anchor : anchor,
+                      opensBlock(token.text, earlier: lineWords, prior: prior),
+                      (["(","[","{"].contains(token.text) || stack.last?.delimiter != true),
+                      !(token.text == "interface" && before.indices.contains(index + 1) && before[index + 1].text == "class") {
+                // A standalone begin after a control header aligns with that
+                // header, not the continuation indentation offered on Return.
+                let separateBegin = token.text == "begin" && lineWords.isEmpty && controlHeader(previousWords)
+                let frameIndent = separateBegin ? previousIndent : (tokenLine == line ? corrected ?? anchor : anchor)
+                if firstOnCurrent && separateBegin { corrected = frameIndent }
+                stack.append(Frame(close: close, line: tokenLine, indent: frameIndent,
                                    delimiter: ["(","[","{"].contains(token.text)))
             }
+            lineWords.append(token.text)
             prior = token.text
         }
         let base = corrected ?? indent
@@ -232,11 +276,13 @@ public enum HDLEditing {
         // Unbraced control statements and case labels get one continuation
         // level. On the following ordinary statement the enclosing block
         // anchor naturally restores the previous indentation.
-        let controls: Set<String> = ["if","else","for","while","repeat","forever","always","always_ff","always_comb","always_latch","initial"]
-        if let first = currentTokens.first, controls.contains(first),
-           !currentTokens.contains("begin"), !currentTokens.contains(";"),
-           currentTokens.last == ")" || currentTokens.count == 1 {
+        if controlHeader(currentTokens), stack.last?.delimiter != true {
             nextIndent = base + "    "
+        } else if currentTokens.last == ")", stack.last?.delimiter != true,
+                  let first = previousWords.first, controls.contains(first),
+                  !currentTokens.contains(";"), !currentTokens.contains("begin"),
+                  previousWords.contains("(") && !previousWords.contains(")") {
+            nextIndent = previousIndent + "    "
         } else if stack.last?.close == "endcase", currentTokens.last == ":",
                   !currentTokens.contains("?") {
             nextIndent = base + "    "

@@ -61,13 +61,15 @@ reported as PASS when the expected failure is correctly observed.
 - Disk conflict or missing unsaved edits: use File Operations > Recover
   Unsaved Documents and save recovered text to a separate file before
   replacing anything.
-- **Files remain after Clean.** Normal Clean requires matching local run records.
-  A timestamped name alone cannot prove ownership. Close GTKWave and stop
-  other simulations. Choose **Build → Review Legacy Simulation Files…**.
-  Check only disposable files, choose **Review Selected…** and read the final
-  paths. Cancel if uncertain. Confirmation permanently removes eligible selected
-  items. Leave original dumps, scripts and saved layouts unchecked. Empty
-  output roots, open documents and unknown files can remain.
+- **Files remain after Clean.** Clean Build intentionally keeps waveforms.
+  Clean Waveforms and Clean All Generated Files require matching local run
+  records. A timestamped name alone cannot prove ownership. Close GTKWave,
+  stop other simulations and choose **Build → Advanced Cleanup…** for older
+  artifacts or supported external binaries. Select only disposable files,
+  review exact paths and sizes, then confirm or cancel. Source files, scripts,
+  saved layouts, recovery data, open documents, unknown files and external
+  debug bundles remain protected. Empty build containers are removed only
+  when safe; hidden or late-arriving files prevent deletion.
 
 ## Report a problem
 

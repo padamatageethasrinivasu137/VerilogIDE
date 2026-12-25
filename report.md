@@ -386,3 +386,10 @@ Reviewed the five uploaded 1× PNGs. Ready appears below Explorer with position,
 - Test a real Icarus collision, receipt loss, selective cleanup and replacement after preview. Native checks exercise initially unchecked and independent choices. Manual confirmation and cancellation remain open. No owner files were touched.
 
 [Actions 51811194393](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/51811194393) passed at [9b32287](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/9b322872ade7601d3fc0d3a0b2386ecd25ca8f08). Intel macOS passed 53 core tests, six Icarus fixtures, 32 native checks and unsigned Debug and Release builds. Linux samples passed. The collision test confirmed a fresh timestamped output with a valid receipt is eligible. After simulated receipt loss, verified Clean offered nothing, selective review removed only the chosen file and replacement after preview was skipped. Native checkbox checks passed. This does not reproduce the cause on the owner's Mac.
+
+
+### Session 046
+
+2026-12-25. Baseline f137340. Owner supplied successful ARM64 Debug/Release builds, 53/53 core tests (~9.26 s), real ALU simulation (2,048 combinations), GTKWave and straight quote typing. Later tree showed empty build/sim, retained VCDs and external output. These are baseline observations, not results for this change.
+
+Implemented mode-specific cleanup, file sizes, explicit advanced selection and final review, known empty build parent removal using nonrecursive identity-checked deletion, and restricted external binary recognition. Custom settings/scripts, recovery, unknown files and debug bundles remain protected. Retention unchanged. Expanded bounded lexical indentation and added focused core and Icarus tests. No owner-local changes, AppIcon, project configuration, license or release touched. Development candidate requires CI and owner ARM64 acceptance; local executor lacks Xcode/Swift.

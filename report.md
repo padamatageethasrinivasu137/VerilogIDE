@@ -349,3 +349,8 @@ Append, do not erase previous session evidence. Keep this current handoff accura
   is explicitly labeled as historical. No site published or release tag.
 - Next remains P06 UI acceptance; documentation verification runs independently,
   with no acceptance gates silently closed.
+
+### Session 040 verification follow-up
+
+- [UI-02 implementation 1429e24](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/1429e24eab9c1eb455aca1b4e4429e0999e2d4f2) and [tested main 6a8f48c](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/6a8f48c4526ab7692a7bd566e3849e4972e46ca2) have identical ContentView.swift, WorkspaceViews.swift, WorkspacePanelLayout.swift and CoreTests.swift. Two earlier workflows were cancelled by subsequent pushes.
+- [Actions run 51789850451](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/51789850451) passed both unsigned macOS builds, 50 core tests including both Explorer tests, six Icarus fixtures on each platform and 14 native cleanup and editor checks. Physical divider interaction, selection appearance and owner visual acceptance remain open.

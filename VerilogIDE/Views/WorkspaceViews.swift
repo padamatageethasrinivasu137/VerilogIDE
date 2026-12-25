@@ -13,20 +13,14 @@ struct MainToolbar: ToolbarContent {
             }
             .help(sidebarVisible ? "Hide Explorer" : "Show Explorer")
         }
-        ToolbarItemGroup(placement: .navigation) {
-            Button { app.promptNewFile(.verilog) } label: { Label("New File", systemImage: "doc.badge.plus") }.help("New File (⌘N)")
-            Button { app.promptNewFolder() } label: { Label("New Folder", systemImage: "folder.badge.plus") }.help("Create a folder in the selected directory")
-            Button { app.openFolderPanel() } label: { Label("Open Folder", systemImage: "folder") }.help("Open Folder (⇧⌘O)")
-            Button { app.saveActive() } label: { Label("Save", systemImage: "square.and.arrow.down") }.help("Save (⌘S)")
-            Button { app.saveAll() } label: { Label("Save All", systemImage: "square.and.arrow.down.on.square") }.help("Save All (⇧⌘S)")
-        }
         ToolbarItemGroup(placement: .principal) {
             Button { app.runSimulation() } label: { Label("Run", systemImage: "play.fill") }
                 .buttonStyle(.borderedProminent).tint(.green).disabled(app.isBusy).help("Run Simulation (⌘R)")
             Button { app.stopProcess() } label: { Label("Stop", systemImage: "stop.fill") }.disabled(!app.isBusy).help("Stop (⌘.)")
-            Button { app.openWaveform() } label: { Label("Waveform", systemImage: "waveform") }.help("Open Waveform (⇧⌘W)")
+            Button { app.openWaveform() } label: { Label("Waveform", systemImage: "waveform") }
+                .disabled(app.isOpeningWaveform).help("Open Waveform (⇧⌘W)")
             Button { app.cleanProjectArtifacts() } label: { Label("Clean", systemImage: "sparkles") }
-                .disabled(app.activeSimulationProjectRoot == nil || app.isBusy)
+                .disabled(!app.canCleanSimulationFiles)
                 .help("Remove simulation build and waveform files (review project outputs first)")
         }
         ToolbarItemGroup(placement: .primaryAction) {

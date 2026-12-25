@@ -25,6 +25,29 @@ struct TerminalRegression {
         try check(name, condition())
     }
 
+    static func cleanupAvailability(_ app: AppState, root: URL) throws {
+        let roots = app.roots
+        let busy = app.isBusy
+        let opening = app.isOpeningWaveform
+        defer {
+            app.roots = roots
+            app.isBusy = busy
+            app.isOpeningWaveform = opening
+        }
+        for hasProject in [false, true] {
+            app.roots = hasProject ? [root] : []
+            for running in [false, true] {
+                app.isBusy = running
+                for launching in [false, true] {
+                    app.isOpeningWaveform = launching
+                    let expected = hasProject && !running && !launching
+                    try check("Clean project=\(hasProject) busy=\(running) opening=\(launching)",
+                              app.canCleanSimulationFiles == expected)
+                }
+            }
+        }
+    }
+
     static func main() {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.accessory)
@@ -36,6 +59,7 @@ struct TerminalRegression {
         let manager = app.terminals
         do {
             let root = URL(fileURLWithPath: CommandLine.arguments[1])
+            try cleanupAvailability(app, root: root)
             try editorQuotes()
             if CommandLine.arguments.contains("--editor-only") {
                 if ProcessInfo.processInfo.environment["CAPTURE_SAMPLE"] == "1" {

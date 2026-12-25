@@ -104,14 +104,17 @@ struct VerilogIDEApp: App {
             }
             CommandMenu("Build") {
                 Button("Run Simulation") { app.runSimulation() }.keyboardShortcut("r")
+                    .disabled(app.isBusy)
                 Button("Stop Process") { app.stopProcess() }.keyboardShortcut(".")
+                    .disabled(!app.isBusy)
                 Button("Open Waveform") { app.openWaveform() }.keyboardShortcut("w", modifiers: [.command, .shift])
+                    .disabled(app.isOpeningWaveform)
                 Divider()
                 Button("Clean Simulation Files") { app.cleanProjectArtifacts() }
-                    .disabled(app.activeSimulationProjectRoot == nil || app.isBusy)
+                    .disabled(!app.canCleanSimulationFiles)
                 Divider()
                 Button("Review Legacy Simulation Files…") { app.cleanProjectArtifacts(reviewLegacy: true) }
-                    .disabled(app.activeSimulationProjectRoot == nil || app.isBusy)
+                    .disabled(!app.canCleanSimulationFiles)
                 Button("Toolchain Manager…") { app.sheet = .toolchain }
             }
             TerminalCommands(app: app, manager: app.terminals)

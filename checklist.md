@@ -1,6 +1,6 @@
 # VerilogIDE — implementation and acceptance checklist
 
-Baseline: 840a338, 2026-12-13. P00–P02 acceptance pending. P03 in progress. IDs are stable; do not check an item without linked evidence in [report.md](report.md). Existing code is not equivalent to verified completion. P0 = safety/release blocker; P1 = required functionality/polish. All items below are required for v1 unless owner explicitly changes scope. Phase acceptance requires every required item in that phase; mark environment-blocked items with an evidence note, not a check.
+Baseline: 840a338, 2026-12-13. P00–P02 acceptance pending. P03–P05 have partial native coverage. P06 integration underway. IDs are stable; do not check an item without linked evidence in [report.md](report.md). Existing code is not equivalent to verified completion. P0 = safety/release blocker; P1 = required functionality/polish. All items below are required for v1 unless owner explicitly changes scope. Phase acceptance requires every required item in that phase; mark environment-blocked items with an evidence note, not a check.
 
 ## P00 — baseline and scope
 - [x] BASE-01 Owner's Mac integration commit 840a338 verified on main.
@@ -80,7 +80,7 @@ Baseline: 840a338, 2026-12-13. P00–P02 acceptance pending. P03 in progress. ID
 - [ ] P05-GATE Ownership and destructive regression tests on temp fixtures; no user files harmed.
 
 ## P06 — owner-approved UI
-- [ ] UI-01 Native traffic lights, compact title/toolbar with Run, Stop, Waveform, Clean; real button states and actions.
+- [ ] UI-01 Native traffic lights, compact title/toolbar with Run, Stop, Waveform, Clean; real button states and actions. [Session 039](report.md#session-039) compacted the toolbar and aligned Build commands. Native layout and interaction review pending.
 - [ ] UI-02 Full-height EXPLORER sidebar with approximately 26% reference width, hierarchy, muted blue selection and resizable width.
 - [ ] UI-03 Active editor tabs with blue top accent; native monospaced code, line gutter and reference dark palette.
 - [ ] UI-04 Shared persisted panel height, bounded drag layout, fixed-height tab/action headers and blue active underline implemented; owner tab-switch/resize acceptance pending.

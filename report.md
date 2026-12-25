@@ -2,11 +2,11 @@
 
 ## Current handoff
 
-- Date: 2026-12-22
+- Date: 2026-12-25
 - Branch: main (direct implementation checkpoints authorized by owner)
 - Source baseline: [840a338cae41295f5c32a383ada9d07668f87cbe](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe)
-- Current phase: ED-22 editor quote handling and P07 documentation. Earlier acceptance gates remain open.
-- Next action: confirm quote entry and save/reopen on the owner Mac, then resume P06 native workspace integration, visual checks and accessibility.
+- Current phase: P06 UI-01 toolbar integration. Earlier acceptance gates remain open.
+- Next action: verify UI-01 at both window sizes, then review UI-02 Explorer layout. ED-22 physical keyboard checks remain open.
 - Governing files: [plan.md](plan.md), [checklist.md](checklist.md), [problems.md](problems.md).
 - Release target: v1.0.0 simulation-focused native macOS IDE, matching owner's approved dark workspace reference.
 
@@ -302,3 +302,13 @@ Append, do not erase previous session evidence. Keep this current handoff accura
 - Added quick start, HDL example, student mux exercise, contribution and security guidance, issue forms, PR template, release preparation and development notes. Owner requested that licensing remain pending. No stable tag, distribution binary, or invitation sent. Manual tab switching, save/reopen, undo and physical keyboard acceptance remain open.
 - [Intel macOS verification 51122967904](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/51122967904) succeeded at ee36f0d on macOS 26.7.3, Xcode 26.6, Swift 6.3.3 and Icarus 13.0. Scripts/test_all.sh passed 48 core tests, six Icarus fixtures, unsigned Debug and six native editor checks including both quotes and synchronization with the document. Scripts/build_app.sh built unsigned Release. Xcode reported skipped AppIntents metadata extraction. Actions warned that checkout and artifact upload v4 target deprecated Node 20 and ran on Node 24. The full interactive terminal/GTKWave suite was outside this run.
 - Reviewed the native 1140 × 712 workspace view from artifact 17575588515. It shows the mux2_demo explorer, tabs, highlighted testbench and status bar. Only the view content was captured, without window chrome. Added the original PNG to the README. Compared its Git blob hash to the uploaded bytes. Documentation checks passed for 23 relative links and anchors. Subsequent commits change documentation and templates only. No Apple Silicon acceptance inferred.
+
+## Session 039
+
+2026-12-25 · P06 UI-01 · Parent 86ca4bd · Commit containing this entry
+
+- Earlier SCOPE-01/02 implementation still needs native review. The first independent P06 change addresses the compact toolbar. WorkspaceViews.swift retains Explorer, panel and settings access around Run, Stop, Waveform and Clean. New File, New Folder, Open Folder, Save and Save All remain in File with existing shortcuts.
+- VerilogIDEApp.swift mirrors toolbar availability in Build. AppState.swift shares the Clean condition between the toolbar and both cleanup commands. Action-level checks and cleanup behavior remain unchanged.
+- TerminalRegression.swift exercises all eight combinations of project presence, busy state and viewer launch in the existing native probe, including the editor-only CI path. The probe restores the initial state and performs no cleanup.
+- Linux checks verified the eight input blob hashes against main. A source assertion failed on the original toolbar and passed after the change for action order, File fallbacks, navigation and menu/toolbar conditions. git diff --check passed. Swift, Xcode and Icarus were unavailable locally. Native probe and build results require the associated Actions run.
+- At 960×600 and 1280×820 check title, traffic lights, sidebar toggle and action visibility. Try Stop while idle and running, open a waveform twice, verify Clean during launch and after completion, then check File shortcuts. The content-only CI screenshot excludes the title bar. All acceptance gates remain open. Licensing and release approval remain pending.

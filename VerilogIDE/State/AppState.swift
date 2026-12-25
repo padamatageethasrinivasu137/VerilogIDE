@@ -121,6 +121,12 @@ final class AppState: ObservableObject {
         return activeProjectRoot
     }
 
+    // Both cleanup menus and the toolbar share availability. The action
+    // still revalidates the project and busy state after confirmation.
+    var canCleanSimulationFiles: Bool {
+        !isBusy && !isOpeningWaveform && activeSimulationProjectRoot != nil
+    }
+
     func simulationProjectRoot(for fileURL: URL) -> URL {
         SourceIndex.projectRoot(for: fileURL, workspaceRoots: roots)
     }

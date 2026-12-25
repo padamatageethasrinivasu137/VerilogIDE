@@ -153,3 +153,7 @@ ED-109/UI-109 owner confirms both fixes working. ED-19 native CI 49567300472 com
 
 - ED-110 (P1, VERIFY) — macOS smart quotes change HDL strings and numeric literals on entry. Plain-text mode alone left substitutions enabled. ED-22 configures each production source view when created. Verify typing, undo and reopening on the owner's keyboard. Existing curly punctuation is preserved. The native production editor probe passed on Intel macOS at ee36f0d. Manual checks on the owner Mac remain open.
 - BASE-107 — the previous job for d48223c had no assigned runner and ran no steps. The new workflow separates Linux Icarus checks and offers both Intel and Apple Silicon macOS runners. See session 038 results in [report.md](report.md).
+
+### Session 039 — 2026-12-25
+
+- UI-101 / UI-01 (VERIFY). Five file buttons crowded the toolbar. Stop could report stopping while idle through Build. Clean appeared available during viewer launch even though its handler rejected the request. Session 039 aligns command availability and retains the file actions in File. Check the window chrome, shortcut routing and state transitions on macOS.

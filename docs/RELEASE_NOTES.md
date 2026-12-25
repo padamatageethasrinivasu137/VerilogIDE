@@ -37,3 +37,9 @@ See the [release checklist](RELEASE.md) and [acceptance ledger](../checklist.md)
 Original project code is now [MIT-licensed](../LICENSE) and the official project
 is intended to remain free. See [third-party notices](../THIRD_PARTY_NOTICES.md).
 Owner review, binary distribution checks and stable release approval remain pending.
+
+
+## Development candidate: cleanup and indentation
+
+- Four explicit cleanup scopes with sizes, confirmation, safe empty build container removal and opt-in external binary review; external debug bundles remain protected.
+- Expanded lexical indentation for HDL control headers, standalone begin and additional SystemVerilog declaration blocks. Not a full formatter. Verification on candidate macOS builds and owner UI remains pending.

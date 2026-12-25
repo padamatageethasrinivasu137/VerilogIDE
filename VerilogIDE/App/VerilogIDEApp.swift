@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import VerilogIDECore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -110,11 +111,10 @@ struct VerilogIDEApp: App {
                 Button("Open Waveform") { app.openWaveform() }.keyboardShortcut("w", modifiers: [.command, .shift])
                     .disabled(app.isOpeningWaveform)
                 Divider()
-                Button("Clean Simulation Files") { app.cleanProjectArtifacts() }
-                    .disabled(!app.canCleanSimulationFiles)
-                Divider()
-                Button("Review Legacy Simulation Files…") { app.cleanProjectArtifacts(reviewLegacy: true) }
-                    .disabled(!app.canCleanSimulationFiles)
+                ForEach(SimulationCleanup.Mode.allCases, id: \.rawValue) { mode in
+                    Button(mode.rawValue + "…") { app.cleanProjectArtifacts(mode: mode) }
+                        .disabled(!app.canCleanSimulationFiles)
+                }
                 Button("Toolchain Manager…") { app.sheet = .toolchain }
             }
             TerminalCommands(app: app, manager: app.terminals)

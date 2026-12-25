@@ -19,9 +19,13 @@ struct MainToolbar: ToolbarContent {
             Button { app.stopProcess() } label: { Label("Stop", systemImage: "stop.fill") }.disabled(!app.isBusy).help("Stop (⌘.)")
             Button { app.openWaveform() } label: { Label("Waveform", systemImage: "waveform") }
                 .disabled(app.isOpeningWaveform).help("Open Waveform (⇧⌘W)")
-            Button { app.cleanProjectArtifacts() } label: { Label("Clean", systemImage: "sparkles") }
+            Menu {
+                ForEach(SimulationCleanup.Mode.allCases, id: \.rawValue) { mode in
+                    Button(mode.rawValue + "…") { app.cleanProjectArtifacts(mode: mode) }
+                }
+            } label: { Label("Clean", systemImage: "sparkles") }
                 .disabled(!app.canCleanSimulationFiles)
-                .help("Remove simulation build and waveform files (review project outputs first)")
+                .help("Choose which generated files to review and clean")
         }
         ToolbarItemGroup(placement: .primaryAction) {
             Button { app.showBottomPanel.toggle() } label: { Label("Panel", systemImage: "rectangle.bottomthird.inset.filled") }.help("Toggle Panel (⌘J)")

@@ -190,3 +190,8 @@ ED-109/UI-109 owner confirms both fixes working. ED-19 native CI 49567300472 com
 ### Session 045 — CLEAN-06 (VERIFY)
 
 The owner saw an empty build/sim and three timestamped VCDs after Clean. The log identifies the latest as a collision output. The local receipt and file metadata are unavailable, so the precise exclusion remains unknown. Normal Clean requires verified identity and content. Legacy review previously asked for all eligible files together, including potentially personal dumps. Individual unchecked choices now precede final confirmation. Test with GTKWave closed.
+
+
+### Session 046 — CLEAN-07 / ED-21 (VERIFY)
+
+Owner tree after cleanup contains empty build parents, VCDs and compiler output under scripts/output (including a dSYM). Separate scope commands and sizes are implemented; unverified VCDs and external binaries require individual advanced review. dSYM bundles are deliberately preserved (no verified per-file ownership). The exact reason prior VCDs were retained cannot be inferred from the tree. GTKWave focus acknowledgement and recovery UI remain open. Expanded indentation is lexical, not a complete SystemVerilog parser; unusual macro-expanded structures, multiline unbraced controls and dangling else may still require manual alignment. Native verification pending.

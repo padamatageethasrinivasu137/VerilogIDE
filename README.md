@@ -193,13 +193,23 @@ doesn't confirm a refresh, use **Reload Waveform** in GTKWave.
 
 ### Reviewing Clean
 
-Stop simulations and close external tools using the output first. **Clean**
-checks local ownership records for up to 128 runs in this project. Review each
-path in the confirmation list. Clean permanently removes approved entries.
-For older outputs choose **Build → Review Legacy Simulation Files**.
-This uses content recognition. It can include files produced by other tools.
-Cancel if any listed file should be kept. Open files, links, custom settings
-and unrecognized entries are protected.
+Stop simulations and close external tools using the output first. The **Clean**
+toolbar menu, Build menu and command palette provide four choices:
+
+- **Clean Build**: verified compiler executables and generated wrappers; safely
+  remove empty build containers.
+- **Clean Waveforms**: verified VCD files only.
+- **Clean All Generated Files**: the combined verified build and waveform scope.
+- **Advanced Cleanup**: individually select recognizable legacy Icarus outputs
+  and thin Mach-O/ELF binaries directly in `scripts/output` or `output`.
+  Recognition is not proof of ownership; all choices start unchecked.
+
+Every final preview shows paths, reasons and logical sizes. Cancel is the
+default. Confirmation permanently removes only reviewed, still-matching items.
+Normal modes check local ownership records for up to 128 runs. Open documents,
+source folders, custom scripts, GTKWave settings, recovery files, links,
+unknown files and external bundles such as `.dSYM` are protected. Nonempty
+directories are never removed recursively. Close external tools first.
 
 To bound compiler output, enable **Keep only the latest 10 verified compiler
 builds** in Settings → Simulation and save for this project. It starts off.

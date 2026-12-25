@@ -836,14 +836,19 @@ final class AppState: ObservableObject {
     /// Legacy recognition alone must never preselect a deletion.
     static func cleanupChoices(_ preview: SimulationCleanup.Preview) -> [NSButton] {
         preview.candidates.map { candidate in
-            let box = NSButton(checkboxWithTitle: candidate.relativePath.debugDescription + " — " + candidate.reason,
+            let box = NSButton(checkboxWithTitle: candidate.relativePath.debugDescription + " — " + candidate.reason + " — " + cleanupSize(candidate.bytes),
                                target: nil, action: nil)
             box.state = .off
             return box
         }
     }
 
-    func cleanProjectArtifacts(reviewLegacy: Bool = false) {
+    static func cleanupSize(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    func cleanProjectArtifacts(mode: SimulationCleanup.Mode = .all) {
+        let reviewLegacy = mode == .advanced
         guard !isBusy, !isOpeningWaveform else {
             showError("Clean unavailable", "Stop the current simulation and finish opening the waveform before cleaning.")
             return
@@ -855,21 +860,19 @@ final class AppState: ObservableObject {
         let configured = SimulationPreferences.load(for: root).waveformDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
         let output = configured.hasPrefix("/") ? URL(fileURLWithPath: configured) : root.appendingPathComponent(configured)
         do {
-            var preview = try reviewLegacy
-                ? SimulationCleanup.preview(root: root, waveformDirectory: output, protecting: tabs.map(\.url))
-                : SimulationCleanup.verifiedPreview(root: root, protecting: tabs.map(\.url))
+            var preview = try SimulationCleanup.preview(mode: mode, root: root, waveformDirectory: output, protecting: tabs.map(\.url))
             guard !preview.candidates.isEmpty else {
                 if reviewLegacy {
-                    statusText = "No eligible legacy files found"
-                    showError("Nothing to clean", "No eligible files in the configured waveform and build folders. Unknown files and open documents are preserved.")
+                    statusText = "No eligible advanced cleanup files found"
+                    showError("Nothing to clean", "No eligible files in the configured waveform, build or supported external output folders. Unknown files and open documents are preserved.")
                 } else {
-                    statusText = "No verified outputs • Build → Review Legacy Simulation Files…"
+                    statusText = "No verified outputs • Build → Advanced Cleanup…"
                     alert = AppAlert(title: "Nothing to clean", message:
                         "No available files match this project's local run records. Older, changed or untracked waveforms may still exist. Review files individually before removing them.", actions: [
-                        AlertAction(title: "Review Legacy Files…", role: nil) { [weak self] in
+                        AlertAction(title: "Advanced Cleanup…", role: nil) { [weak self] in
                             DispatchQueue.main.async {
                                 guard let self, self.activeSimulationProjectRoot?.standardizedFileURL.path == root.path else { return }
-                                self.cleanProjectArtifacts(reviewLegacy: true)
+                                self.cleanProjectArtifacts(mode: .advanced)
                             }
                         },
                         AlertAction(title: "Cancel", role: .cancel)
@@ -880,8 +883,8 @@ final class AppState: ObservableObject {
 
             if reviewLegacy {
                 let picker = NSAlert()
-                picker.messageText = "Choose simulation files to review"
-                picker.informativeText = "\(preview.root.path)\n\nThese files may belong to you or another tool. Select only outputs you no longer need. Nothing is deleted in this step."
+                picker.messageText = "Choose generated files to review"
+                picker.informativeText = "\(preview.root.path)\n\nCandidate size: \(Self.cleanupSize(preview.totalBytes)). These files may belong to you or another tool. Select only outputs you no longer need. Nothing is deleted in this step."
                 picker.addButton(withTitle: "Cancel")
                 picker.addButton(withTitle: "Review Selected…")
                 let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 560, height: 220))
@@ -913,11 +916,11 @@ final class AppState: ObservableObject {
             // Cancel is the default action; deletion requires explicit approval.
             let prompt = NSAlert()
             prompt.alertStyle = .warning
-            prompt.messageText = reviewLegacy ? "Review legacy simulation files?" : "Clean verified simulation files?"
+            prompt.messageText = mode.rawValue + "?"
             let scope = reviewLegacy
-                ? "Legacy artifacts are recognized by content. Cancel if any listed item belongs to you or another tool."
+                ? "Advanced artifacts are recognized by content, not ownership. Cancel if any listed item belongs to you or another tool."
                 : "These files match local run records for this project."
-            prompt.informativeText = "\(preview.root.path)\n\nReview all \(preview.candidates.count) items below. \(scope) Cleaning permanently removes only these items. Custom scripts, unrecognized files, open documents and source folders are preserved. Close any external process using these files first."
+            prompt.informativeText = "\(preview.root.path)\n\nReview all \(preview.candidates.count) items below (\(Self.cleanupSize(preview.totalBytes)) of file data). \(scope) Cleaning permanently removes only these items. Custom scripts, unrecognized files, open documents and source folders are preserved. Close any external process using these files first."
             prompt.addButton(withTitle: "Cancel")
             prompt.addButton(withTitle: "Clean \(preview.candidates.count) Items")
             let list = NSTextView.scrollableTextView()
@@ -927,7 +930,7 @@ final class AppState: ObservableObject {
                 view.isEditable = false
                 view.isSelectable = true
                 view.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-                view.string = preview.candidates.map { "\($0.relativePath.debugDescription)\n    \($0.reason)" }.joined(separator: "\n")
+                view.string = preview.candidates.map { "\($0.relativePath.debugDescription)\n    \($0.reason) — \(Self.cleanupSize($0.bytes))" }.joined(separator: "\n")
             }
             prompt.accessoryView = list
             guard prompt.runModal() == .alertSecondButtonReturn else { return }
@@ -949,7 +952,7 @@ final class AppState: ObservableObject {
                 signalOrder.removeAll()
             }
             statusText = "Cleaned \(result.removed.count) item(s); skipped \(result.skipped.count)"
-            if !reviewLegacy { statusText += " • Other files: Build → Review Legacy Simulation Files…" }
+            if !reviewLegacy { statusText += " • Other files: Build → Advanced Cleanup…" }
             log(.sim, LogLine(statusText, .info))
             for path in result.skipped {
                 log(.sim, LogLine("Clean preserved changed, open, inaccessible or nonempty item: \(path)", .info))
@@ -1339,7 +1342,10 @@ final class AppState: ObservableObject {
          PaletteCommand(title: "Run Simulation", shortcut: "⌘R") { self.runSimulation() },
          PaletteCommand(title: "Stop Process", shortcut: "⌘.") { self.stopProcess() },
          PaletteCommand(title: "Open Waveform", shortcut: "⇧⌘W") { self.openWaveform() },
-         PaletteCommand(title: "Clean Simulation Files", shortcut: "") { self.cleanProjectArtifacts() },
+         PaletteCommand(title: "Clean Build", shortcut: "") { self.cleanProjectArtifacts(mode: .build) },
+         PaletteCommand(title: "Clean Waveforms", shortcut: "") { self.cleanProjectArtifacts(mode: .waveforms) },
+         PaletteCommand(title: "Clean All Generated Files", shortcut: "") { self.cleanProjectArtifacts(mode: .all) },
+         PaletteCommand(title: "Advanced Cleanup", shortcut: "") { self.cleanProjectArtifacts(mode: .advanced) },
          PaletteCommand(title: "Simulation History", shortcut: "") { self.bottomTab = .history; self.showBottomPanel = true },
          PaletteCommand(title: "Find in Files", shortcut: "⇧⌘F") { self.bottomTab = .search; self.showBottomPanel = true },
          PaletteCommand(title: "New Verilog File…", shortcut: "⌘N") { self.promptNewFile(.verilog) },

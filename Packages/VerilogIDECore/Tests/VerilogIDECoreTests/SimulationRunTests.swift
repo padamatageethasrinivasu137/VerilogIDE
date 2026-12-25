@@ -38,6 +38,41 @@ final class SimulationRunTests: XCTestCase {
         return result
     }
 
+    func testManualCleanupModesSizesAndEmptyContainers() async throws {
+        let p = try plan()
+        let outcome = try await run(p)
+        let wave = try XCTUnwrap(outcome.vcd?.url)
+        let fm = FileManager.default
+        let build = try SimulationCleanup.preview(mode: .build, root: root, waveformDirectory: p.simulationDir)
+        let waves = try SimulationCleanup.preview(mode: .waveforms, root: root, waveformDirectory: p.simulationDir)
+        let all = try SimulationCleanup.preview(mode: .all, root: root, waveformDirectory: p.simulationDir)
+        XCTAssertFalse(build.candidates.isEmpty)
+        XCTAssertTrue(build.candidates.allSatisfy { $0.relativePath.hasPrefix("build") })
+        XCTAssertEqual(waves.candidates.count, 1)
+        XCTAssertEqual(waves.totalBytes, Int64(try Data(contentsOf: wave).count))
+        XCTAssertEqual(all.totalBytes, build.totalBytes + waves.totalBytes)
+        XCTAssertTrue(try SimulationCleanup.preview(mode: .waveforms, root: root, waveformDirectory: p.simulationDir, protecting: [wave]).candidates.isEmpty)
+        XCTAssertTrue(SimulationCleanup.execute(build).skipped.isEmpty)
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("build").path))
+        XCTAssertTrue(fm.fileExists(atPath: wave.path))
+        XCTAssertTrue(fm.fileExists(atPath: tb.path))
+        XCTAssertEqual(SimulationCleanup.execute(waves).removed.count, 1)
+        XCTAssertFalse(fm.fileExists(atPath: wave.path))
+    }
+
+    func testEmptyBuildParentsPreserveHiddenAndLateFiles() throws {
+        let fm = FileManager.default
+        let sim = root.appendingPathComponent("build/sim")
+        try fm.createDirectory(at: sim, withIntermediateDirectories: true)
+        let preview = try SimulationCleanup.preview(mode: .build, root: root, waveformDirectory: root.appendingPathComponent("simulation"))
+        XCTAssertEqual(preview.candidates.map(\.relativePath), ["build/sim", "build"])
+        let note = sim.appendingPathComponent(".keep")
+        try Data("keep".utf8).write(to: note)
+        XCTAssertTrue(SimulationCleanup.execute(preview).removed.isEmpty)
+        XCTAssertTrue(fm.fileExists(atPath: note.path))
+        XCTAssertTrue(try SimulationCleanup.preview(mode: .all, root: root, waveformDirectory: root.appendingPathComponent("simulation")).candidates.isEmpty)
+    }
+
     func testUnownedFilesAndDirectoriesSurviveReruns() async throws {
         let folder = root.appendingPathComponent("simulation/wave.vcd")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)

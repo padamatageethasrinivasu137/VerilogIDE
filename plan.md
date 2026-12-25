@@ -135,3 +135,10 @@ manual tasks accepted from CI alone.
 ## 6. Release criteria
 
 Every required checkbox in checklist.md is verified, all P0/P1 issues resolved or explicitly owner-approved non-blocking deferrals, no known data-loss defect, actual macOS Xcode build and native interactions verified, actual Icarus sample and regression simulations pass, reference workspace accepted by owner, and installation/recovery documentation complete. Tagging and merging release require owner approval. No FPGA feature work in v1.
+
+
+### Session 046 — Cleanup scopes and HDL indentation
+
+- P05: expose Clean Build, Clean Waveforms, Clean All Generated Files and Advanced Cleanup in Build, toolbar and palette; keep receipt-backed modes disjoint and retention unchanged. Show sizes and require explicit confirmation; revalidate under the existing lease. Advanced uses opt-in content recognition in simulation/build and direct external output folders, not recursive bundle removal. Keep source/scripts/GTKWave settings/recovery data and unknown files.
+- P02: extend lexical indentation for for/foreach headers, control-line begin, always @*, declaration blocks (property/sequence, covergroup, checker, primitive/table, specify, clocking, config) and avoid common declaration-lookalikes. Preserve the existing four-space policy, document terminators and native input pipeline.
+- Gate: 53 existing tests plus new fixtures; native Debug/Release, manual owner Mac tests and recovery acceptance pending. No AppIcon, Xcode project or license changes; no release.

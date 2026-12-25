@@ -76,7 +76,7 @@ extension SimulationCleanup {
     /// Normal Clean shows only outputs with verified receipts. Retention is
     /// strictly narrower: only older compiler binaries and generated wrappers.
     public static func verifiedPreview(root: URL, protecting: [URL] = [],
-                                       keepingRecentBuilds keep: Int? = nil) throws -> Preview {
+                                       keepingRecentBuilds keep: Int? = nil, mode: Mode? = nil) throws -> Preview {
         let root = root.resolvingSymlinksInPath().standardizedFileURL
         guard root.path != "/" else { throw Failure.unsafeDirectory }
         let lease = try ProjectRunLease(root)
@@ -96,6 +96,7 @@ extension SimulationCleanup {
             var included = Set<String>()
             for (path, expected) in run.files.sorted(by: { $0.key < $1.key }) {
                 let build = path == folder + "/simulation.vvp" || path == folder + "/__ide_wave_dump.v"
+                if (mode == .build && !build) || (mode == .waveforms && build) { continue }
                 guard build ? intact : (keep == nil && !path.hasPrefix("build/") && path.lowercased().hasSuffix(".vcd")),
                       expected.mode == UInt32(S_IFREG), expected.links == 1, expected.device == base.device,
                       !protectedPaths.contains(root.appendingPathComponent(path).path),
@@ -114,6 +115,11 @@ extension SimulationCleanup {
                   children.allSatisfy({ included.contains(folder + "/" + $0) }) else { continue }
             candidates.append(Candidate(relativePath: folder, reason: "Verified run folder if empty",
                                         isDirectory: true, identity: dir))
+        }
+        // Only manual build/all cleanup can prune these two known empty
+        // containers. Retention and wave-only cleanup retain their old scope.
+        if keep == nil && (mode == .build || mode == .all) {
+            try appendEmptyBuildParents(root: root, fd: fd, base: base, protectedPaths: protectedPaths, candidates: &candidates)
         }
         guard candidates.count <= 512 else { throw Failure.scanLimit }
         return Preview(root: root, candidates: candidates, preserved: preserved, rootIdentity: base)

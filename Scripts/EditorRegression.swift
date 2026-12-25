@@ -33,6 +33,25 @@ extension TerminalRegression {
         guard let tv = sourceView(host), window.makeFirstResponder(tv) else {
             throw Failure(check: "focus source editor")
         }
+        guard let dark = NSAppearance(named: .darkAqua),
+              let light = NSAppearance(named: .aqua) else { throw Failure(check: "editor appearances") }
+        func rgb(_ color: NSColor, under appearance: NSAppearance) -> [Int] {
+            var components: [Int] = []
+            appearance.performAsCurrentDrawingAppearance {
+                if let c = color.usingColorSpace(.sRGB) {
+                    components = [c.redComponent, c.greenComponent, c.blueComponent].map { Int(($0 * 255).rounded()) }
+                }
+            }
+            return components
+        }
+        try check("dark editor canvas", rgb(tv.backgroundColor, under: dark) == [23, 27, 35])
+        let nativeLight = rgb(.textBackgroundColor, under: light)
+        try check("light editor uses system background", !nativeLight.isEmpty &&
+                  rgb(tv.backgroundColor, under: light) == nativeLight)
+        let tokens = VerilogSyntax.tokens(in: "module mux; endmodule")
+        try check("dark HDL keyword", tokens.first.map { rgb($0.color, under: dark) } == [210, 155, 230])
+        try check("panel order", BottomTab.workspaceTabs.map { $0.title } ==
+                  ["Terminal", "Problems", "Simulation", "Signals"])
         try check("no smart quotes on focus", !tv.isAutomaticQuoteSubstitutionEnabled)
         try check("no substitutions in source", !tv.isAutomaticDashSubstitutionEnabled &&
                   !tv.isAutomaticTextReplacementEnabled && !tv.isAutomaticSpellingCorrectionEnabled &&

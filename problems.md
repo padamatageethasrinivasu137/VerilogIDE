@@ -175,3 +175,8 @@ ED-109/UI-109 owner confirms both fixes working. ED-19 native CI 49567300472 com
 - DOCS-06 (OPEN) — Existing Icarus fixtures verify compilation/run and expected
   output structure, not exhaustive output assertions. New progressive exercises
   require self-checking HDL and CI evidence before being advertised as verified.
+
+### Session 043 — UI-03 and UI-04
+
+- UI-101 (VERIFY). The editor used system colors in dark mode and activating a distant tab could leave its label outside the visible strip. Check the adaptive palette, tab visibility, long filenames and appearance changes on the owner Mac.
+- UI-106 (VERIFY). A fixed 280-point default gave inconsistent proportions on taller windows. Preserve positive saved heights and test double-click reset, extreme drags, panel switches and final output visibility. The owner screenshots show UI-02 with different Explorer widths and the terminal open and closed.

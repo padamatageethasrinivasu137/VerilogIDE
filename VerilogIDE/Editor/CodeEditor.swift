@@ -2,6 +2,32 @@ import SwiftUI
 import AppKit
 import VerilogIDECore
 
+/// Preserve native colors for light and increased-contrast appearances.
+enum WorkspaceInk {
+    private static func adaptive(_ rgb: Int, fallback: NSColor) -> NSColor {
+        let dark = NSColor(srgbRed: CGFloat(rgb >> 16) / 255,
+                           green: CGFloat((rgb >> 8) & 255) / 255,
+                           blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        return NSColor(name: nil) { appearance in
+            let match = appearance.bestMatch(from: [.accessibilityHighContrastDarkAqua,
+                .accessibilityHighContrastAqua, .darkAqua, .aqua])
+            return match == .darkAqua ? dark : fallback
+        }
+    }
+
+    static let canvas = adaptive(0x171B23, fallback: .textBackgroundColor)
+    static let strip = adaptive(0x222932, fallback: .controlBackgroundColor)
+    static let source = adaptive(0xC7CED8, fallback: .textColor)
+    static let muted = adaptive(0x98A6B7, fallback: .secondaryLabelColor)
+    static let accent = adaptive(0x72B0F8, fallback: .systemBlue)
+    static let keyword = adaptive(0xD29BE6, fallback: .systemPink)
+    static let identifier = adaptive(0x94DDBB, fallback: .systemTeal)
+    static let number = adaptive(0x86BEFF, fallback: .systemBlue)
+    static let typeName = adaptive(0xE2B7FC, fallback: .systemPurple)
+    static let symbol = adaptive(0xB4BDFB, fallback: .systemIndigo)
+    static let literal = adaptive(0xFFAE98, fallback: .systemRed)
+}
+
 enum VerilogSyntax {
     static let keywords = """
     module endmodule input output inout wire reg integer real time parameter localparam assign always initial begin end if else case casex casez endcase default
@@ -78,24 +104,24 @@ enum VerilogSyntax {
             if value.hasPrefix("//") || value.hasPrefix("/*") {
                 color = .systemGreen
             } else if value.hasPrefix("\"") {
-                color = .systemRed
+                color = WorkspaceInk.literal
             } else if value.hasPrefix("`") {
                 color = .systemOrange
             } else if value.hasPrefix("$") {
-                color = .systemTeal
+                color = WorkspaceInk.identifier
             } else if value.first?.isNumber == true {
-                color = .systemBlue
+                color = WorkspaceInk.number
             } else if dataTypeSet.contains(lower) {
-                color = .systemPurple
+                color = WorkspaceInk.typeName
             } else if keywordSet.contains(lower) {
-                color = .systemPink
+                color = WorkspaceInk.keyword
             } else if value.range(
                 of: #"^[A-Za-z_][A-Za-z0-9_$]*$"#,
                 options: .regularExpression
             ) != nil {
-                color = expectsDeclarationName ? .systemTeal : nil
+                color = expectsDeclarationName ? WorkspaceInk.identifier : nil
             } else {
-                color = .systemIndigo
+                color = WorkspaceInk.symbol
             }
 
             if let color {
@@ -176,8 +202,9 @@ struct CodeEditor: NSViewRepresentable {
         tv.allowsUndo = true
 
         tv.font = font
-        tv.textColor = .textColor
-        tv.backgroundColor = .textBackgroundColor
+        tv.textColor = WorkspaceInk.source
+        tv.backgroundColor = WorkspaceInk.canvas
+        scroll.backgroundColor = WorkspaceInk.canvas
         tv.insertionPointColor = .controlAccentColor
         tv.drawsBackground = true
         // Keep the caret close to the gutter so column zero cannot look indented.
@@ -831,7 +858,7 @@ struct CodeEditor: NSViewRepresentable {
 
             layoutManager.addTemporaryAttribute(
                 .foregroundColor,
-                value: NSColor.textColor,
+                value: WorkspaceInk.source,
                 forCharacterRange: fullRange
             )
 
@@ -949,7 +976,7 @@ final class EditorLineGutter: NSView {
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSBezierPath(rect: bounds).addClip()
-        NSColor.controlBackgroundColor.setFill()
+        WorkspaceInk.canvas.setFill()
         dirtyRect.intersection(bounds).fill()
         NSColor.separatorColor.setFill()
         NSRect(x: bounds.maxX - 1, y: bounds.minY, width: 1, height: bounds.height).fill()
@@ -960,7 +987,7 @@ final class EditorLineGutter: NSView {
               scroll.contentSize.width > 0, bounds.height > 0 else { return }
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular),
-            .foregroundColor: NSColor.secondaryLabelColor
+            .foregroundColor: WorkspaceInk.muted
         ]
         let origin = tv.textContainerOrigin
         let visible = tv.visibleRect.offsetBy(dx: -origin.x, dy: -origin.y)

@@ -331,6 +331,25 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(EditorLineMap("x\ry").starts, [0, 2])
         XCTAssertEqual(EditorLineMap("").range(forLine: 100), NSRange(location: 0, length: 0))
     }
+    func testAutomaticPanelTracksWorkspaceAndKeepsCustomHeight() {
+        for height in [576.0, 796, 1040, 1400] {
+            let split = WorkspacePanelLayout(availableHeight: height, preferredPanelHeight: 0, isVisible: true)
+            XCTAssertEqual(split.panelHeight / (height - 39), 0.36, accuracy: 0.001)
+            XCTAssertEqual(split, WorkspacePanelLayout(availableHeight: height, preferredPanelHeight: .nan, isVisible: true))
+            XCTAssertEqual(WorkspacePanelLayout(availableHeight: height, preferredPanelHeight: 280, isVisible: true).panelHeight, 280)
+        }
+    }
+
+    func testPanelDragPastBoundsAndHiddenPanel() {
+        let split = WorkspacePanelLayout(availableHeight: 800, preferredPanelHeight: 0, isVisible: true)
+        XCTAssertEqual(split.adjusted(by: -1000).panelHeight, 176)
+        XCTAssertEqual(split.adjusted(by: 1000).editorHeight, 220)
+        XCTAssertEqual(split.adjusted(by: 24).panelHeight, split.panelHeight + 24)
+        XCTAssertEqual(split.adjusted(by: .nan), split)
+        let hidden = WorkspacePanelLayout(availableHeight: 800, preferredPanelHeight: 300, isVisible: false)
+        XCTAssertEqual(hidden.adjusted(by: 24), hidden)
+    }
+
     func testWorkspacePanelLayoutSharesHeightAndRespectsBounds() {
         let initial = WorkspacePanelLayout(availableHeight: 700, preferredPanelHeight: 280, isVisible: true)
         XCTAssertEqual(initial.panelHeight, 280)

@@ -458,9 +458,20 @@ struct EditorArea: View {
 struct TabBar: View {
     @EnvironmentObject var app: AppState
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 1) { ForEach(app.tabs) { TabItem(tab: $0) } }
-        }.frame(height: 30).background(.bar)
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 1) {
+                    ForEach(app.tabs) { tab in
+                        TabItem(tab: tab).id(tab.id)
+                    }
+                }
+            }
+            .frame(height: 30)
+            .background(Color(nsColor: WorkspaceInk.strip))
+            .onChange(of: app.activeTabID, initial: true) { _, id in
+                if let id { proxy.scrollTo(id) }
+            }
+        }
     }
 }
 
@@ -473,15 +484,17 @@ struct TabItem: View {
         HStack(spacing: 6) {
             Image(systemName: "doc.text").font(.caption).foregroundStyle(.secondary)
             Text(tab.title).font(.callout).strikethrough(tab.missingOnDisk)
+                .lineLimit(1).truncationMode(.middle).frame(maxWidth: 240)
+                .foregroundStyle(Color(nsColor: active ? WorkspaceInk.source : WorkspaceInk.muted))
             if tab.externalConflict { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help("Disk version changed; Save As or Reload from Disk") }
             ZStack {
                 if tab.isDirty && !hover { Circle().fill(.secondary).frame(width: 7, height: 7) }
-                else { Button { app.close(tab) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }.buttonStyle(.plain).opacity(hover || active ? 1 : 0) }
+                else { Button { app.close(tab) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }.buttonStyle(.plain).accessibilityLabel("Close \(tab.title)").opacity(hover || active ? 1 : 0) }
             }.frame(width: 14)
         }
         .padding(.horizontal, 10).frame(maxHeight: .infinity)
-        .background(active ? Color(nsColor: .textBackgroundColor) : .clear)
-        .overlay(alignment: .top) { if active { Rectangle().fill(Color.accentColor).frame(height: 2) } }
+        .background(active ? Color(nsColor: WorkspaceInk.canvas) : .clear)
+        .overlay(alignment: .top) { if active { Rectangle().fill(Color(nsColor: WorkspaceInk.accent)).frame(height: 2) } }
         .onHover { hover = $0 }
         .onTapGesture { app.activate(tab) }
         .help(tab.url.path)
@@ -640,19 +653,25 @@ struct BottomPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 2) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 2) {
-                        ForEach(BottomTab.workspaceTabs) { t in
-                            Button { app.bottomTab = t } label: {
-                                HStack(spacing: 4) { Image(systemName: t.icon); Text(t == .problems && !app.diagnostics.isEmpty ? "Problems (\(app.diagnostics.count))" : t.title) }
-                                    .font(.caption).lineLimit(1).padding(.horizontal, 8)
-                                    .frame(height: 30)
-                                    .foregroundStyle(app.bottomTab == t ? Color.accentColor : Color.secondary)
-                                    .overlay(alignment: .bottom) {
-                                        if app.bottomTab == t { Rectangle().fill(Color.accentColor).frame(height: 2) }
-                                    }
-                            }.buttonStyle(.plain)
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 2) {
+                            ForEach(BottomTab.workspaceTabs) { t in
+                                Button { app.bottomTab = t } label: {
+                                    HStack(spacing: 4) { Image(systemName: t.icon); Text(t == .problems && !app.diagnostics.isEmpty ? "Problems (\(app.diagnostics.count))" : t.title) }
+                                        .font(.caption).lineLimit(1).padding(.horizontal, 8)
+                                        .frame(height: 30)
+                                        .foregroundStyle(app.bottomTab == t ? Color(nsColor: WorkspaceInk.accent) : Color.secondary)
+                                        .overlay(alignment: .bottom) {
+                                            if app.bottomTab == t { Rectangle().fill(Color(nsColor: WorkspaceInk.accent)).frame(height: 2) }
+                                        }
+                                }.buttonStyle(.plain)
+                                .accessibilityAddTraits(app.bottomTab == t ? .isSelected : [])
+                            }
                         }
+                    }
+                    .onChange(of: app.bottomTab, initial: true) { _, tab in
+                        if BottomTab.workspaceTabs.contains(tab) { proxy.scrollTo(tab.id) }
                     }
                 }
                 Menu {

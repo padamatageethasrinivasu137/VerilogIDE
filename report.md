@@ -5,8 +5,8 @@
 - Date: 2026-12-25
 - Branch: main (direct implementation checkpoints authorized by owner)
 - Source baseline: [840a338cae41295f5c32a383ada9d07668f87cbe](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe)
-- Current phase: P06 UI-02 Explorer sizing. Earlier acceptance gates remain open.
-- Next action: check UI-02 at both window sizes and verify UI-01 shortcuts. ED-22 physical keyboard checks remain open.
+- Current phase: P06 UI-03 editor and UI-04 bottom panel. Earlier acceptance gates remain open.
+- Next action: review editor colors, overflow tabs and panel sizing on the owner Mac. ED-22 physical keyboard checks remain open.
 - Governing files: [plan.md](plan.md), [checklist.md](checklist.md), [problems.md](problems.md).
 - Release target: v1.0.0 simulation-focused native macOS IDE, matching owner's approved dark workspace reference.
 
@@ -354,3 +354,12 @@ Append, do not erase previous session evidence. Keep this current handoff accura
 
 - [UI-02 implementation 1429e24](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/1429e24eab9c1eb455aca1b4e4429e0999e2d4f2) and [tested main 6a8f48c](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/6a8f48c4526ab7692a7bd566e3849e4972e46ca2) have identical ContentView.swift, WorkspaceViews.swift, WorkspacePanelLayout.swift and CoreTests.swift. Two earlier workflows were cancelled by subsequent pushes.
 - [Actions run 51789850451](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/51789850451) passed both unsigned macOS builds, 50 core tests including both Explorer tests, six Icarus fixtures on each platform and 14 native cleanup and editor checks. Physical divider interaction, selection appearance and owner visual acceptance remain open.
+
+## Session 043
+
+2026-12-25 · P06 UI-03 and UI-04 · Parent 2ff3659
+
+- Owner reports UI-02 working. Two screenshots show the Explorer at different widths with the same expanded hierarchy and selected testbench, and the terminal collapsed and open. Relaunch, keyboard and accessibility checks remain separate.
+- UI-03 updates CodeEditor and WorkspaceViews with adaptive source, gutter and tab colors, a muted inactive title, bounded filenames, named close buttons and scrolling to the activated document. The existing native text views remain mounted.
+- UI-04 updates ContentView, WorkspacePanelLayout and WorkspaceViews. Automatic sizing reserves the eight-point handle and 31 points for editor tabs and separator. A saved positive height takes precedence. Double-click restores automatic sizing. Drag and accessibility adjustments share the same bounds. Primary panel controls announce selection and follow the active panel. Secondary panels remain in the menu.
+- CoreTests covers resizing, automatic and saved heights, hidden panels and invalid deltas. EditorRegression checks dark canvas and keyword RGB values, the system light background and primary tab order. Native results follow in Actions. Review light/dark and increased contrast, switch among overflow tabs, drag the divider, double-click and reopen the workspace. No release gate advanced.

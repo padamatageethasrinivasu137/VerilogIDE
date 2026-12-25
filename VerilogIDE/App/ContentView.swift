@@ -82,8 +82,7 @@ private struct WorkspaceDetail: View {
             GeometryReader { geometry in
                 let resting = WorkspacePanelLayout(availableHeight: Double(geometry.size.height),
                     preferredPanelHeight: preferredHeight, isVisible: app.showBottomPanel)
-                let layout = WorkspacePanelLayout(availableHeight: Double(geometry.size.height),
-                    preferredPanelHeight: resting.panelHeight - Double(dragOffset), isVisible: app.showBottomPanel)
+                let layout = resting.adjusted(by: -Double(dragOffset))
                 VStack(spacing: 0) {
                     EditorArea()
                         .frame(width: geometry.size.width, height: CGFloat(layout.editorHeight))
@@ -97,15 +96,14 @@ private struct WorkspaceDetail: View {
                             .background(hoveringDivider ? Color.accentColor.opacity(0.18) : Color(nsColor: .textBackgroundColor))
                             .contentShape(Rectangle())
                             .onHover { hoveringDivider = $0 }
-                            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("workspace-panel-resize"))
+                            .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("workspace-panel-resize"))
                                 .updating($dragOffset) { value, state, _ in state = value.translation.height }
                                 .onEnded { value in
-                                    preferredHeight = WorkspacePanelLayout(availableHeight: Double(geometry.size.height),
-                                        preferredPanelHeight: resting.panelHeight - Double(value.translation.height),
-                                        isVisible: true).panelHeight
+                                    let next = resting.adjusted(by: -Double(value.translation.height))
+                                    if next.panelHeight != resting.panelHeight { preferredHeight = next.panelHeight }
                                 })
                             .onTapGesture(count: 2) { preferredHeight = WorkspacePanelLayout.defaultPanelHeight }
-                            .help("Drag to resize the bottom panel. Double-click to reset.")
+                            .help("Drag to resize the bottom panel. Double-click for automatic height.")
                             .accessibilityLabel("Bottom panel height")
                             .accessibilityValue("\(Int(layout.panelHeight)) points")
                             .accessibilityAdjustableAction { direction in
@@ -115,8 +113,8 @@ private struct WorkspaceDetail: View {
                                 case .decrement: delta = -24
                                 @unknown default: return
                                 }
-                                preferredHeight = WorkspacePanelLayout(availableHeight: Double(geometry.size.height),
-                                    preferredPanelHeight: resting.panelHeight + delta, isVisible: true).panelHeight
+                                let next = resting.adjusted(by: delta)
+                                if next.panelHeight != resting.panelHeight { preferredHeight = next.panelHeight }
                             }
                         BottomPanel()
                             .frame(width: geometry.size.width, height: CGFloat(layout.panelHeight))

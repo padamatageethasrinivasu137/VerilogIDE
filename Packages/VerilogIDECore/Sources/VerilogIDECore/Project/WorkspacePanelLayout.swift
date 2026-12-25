@@ -4,7 +4,8 @@ import Foundation
 /// The preferred height is independent of the selected panel and is never
 /// overwritten by temporary window-size constraints.
 public struct WorkspacePanelLayout: Equatable, Sendable {
-    public static let defaultPanelHeight: Double = 280
+    /// Zero restores automatic sizing. Positive saved heights stay in points.
+    public static let defaultPanelHeight: Double = 0
     public static let dividerHeight: Double = 8
     public let editorHeight: Double
     public let panelHeight: Double
@@ -22,10 +23,20 @@ public struct WorkspacePanelLayout: Equatable, Sendable {
         // the parent or covering the status bar.
         let lower = min(176, available * 0.45)
         let upper = max(lower, available - 220)
-        let preference = preferredPanelHeight.isFinite ? preferredPanelHeight : Self.defaultPanelHeight
+        // Exclude the editor tab strip and separator from the reference area.
+        let automatic = (max(0, available - 31) * 0.36).rounded()
+        let preference = preferredPanelHeight.isFinite && preferredPanelHeight > 0
+            ? preferredPanelHeight : automatic
         panelHeight = min(upper, max(lower, preference))
         editorHeight = available - panelHeight
         handleHeight = handle
+    }
+
+    public func adjusted(by delta: Double) -> Self {
+        guard handleHeight > 0, delta.isFinite, delta != 0 else { return self }
+        // Dragging past the bottom must clamp without requesting automatic mode.
+        return Self(availableHeight: editorHeight + handleHeight + panelHeight,
+                    preferredPanelHeight: max(1, panelHeight + delta), isVisible: true)
     }
 }
 

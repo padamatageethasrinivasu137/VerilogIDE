@@ -5,8 +5,8 @@
 - Date: 2026-12-25
 - Branch: main (direct implementation checkpoints authorized by owner)
 - Source baseline: [840a338cae41295f5c32a383ada9d07668f87cbe](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe)
-- Current phase: P06 UI-01 toolbar integration. Earlier acceptance gates remain open.
-- Next action: verify UI-01 at both window sizes, then review UI-02 Explorer layout. ED-22 physical keyboard checks remain open.
+- Current phase: P06 UI-02 Explorer sizing. Earlier acceptance gates remain open.
+- Next action: check UI-02 at both window sizes and verify UI-01 shortcuts. ED-22 physical keyboard checks remain open.
 - Governing files: [plan.md](plan.md), [checklist.md](checklist.md), [problems.md](problems.md).
 - Release target: v1.0.0 simulation-focused native macOS IDE, matching owner's approved dark workspace reference.
 
@@ -314,3 +314,11 @@ Append, do not erase previous session evidence. Keep this current handoff accura
 - At 960×600 and 1280×820 check title, traffic lights, sidebar toggle and action visibility. Try Stop while idle and running, open a waveform twice, verify Clean during launch and after completion, then check File shortcuts. The content-only CI screenshot excludes the title bar. All acceptance gates remain open. Licensing and release approval remain pending.
 
 - [GitHub Actions 51784372402](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/51784372402) passed at [cfc5a13](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/cfc5a130787b6eb9c1b762751973324773ba6f03). Intel macOS passed 48 core tests, six Icarus samples, eight Clean availability checks, six editor checks and unsigned Debug and Release builds. Linux passed all six samples independently. Xcode skipped unused AppIntents metadata extraction. Actions reported Node 20 deprecation for checkout and upload-artifact v4. Actual toolbar visuals and physical shortcut checks remain open.
+
+## Session 040
+
+2026-12-25 · P06 UI-02 · Parent fff756a
+
+- Owner reported that UI-01 works generally. Detailed chrome, size and physical keyboard checks remain open.
+- ContentView and WorkspacePanelLayout share automatic sizing and bounded adjustments. The original preference key retains positive widths. A two-point drag threshold separates taps from resize gestures. The seven-point divider counts toward the available width. WorkspaceViews adds an Explorer heading and truncates long project names with a path tooltip. Native selection, file operations, toolbar and bottom panel logic remain unchanged.
+- CoreTests covers reference and minimum window widths, saved preferences, invalid values, constraints and drag deltas. Native verification uses GitHub Actions. On a Mac, double-click the divider for automatic sizing, compare 1280×820 and 960×600, drag to a custom width, hide and restore, then relaunch. Check expansion, selection, editor and terminal state. Licensing and release approval remain pending.

@@ -157,3 +157,7 @@ ED-109/UI-109 owner confirms both fixes working. ED-19 native CI 49567300472 com
 ### Session 039 — 2026-12-25
 
 - UI-101 / UI-01 (VERIFY). Five file buttons crowded the toolbar. Stop could report stopping while idle through Build. Clean appeared available during viewer launch even though its handler rejected the request. Session 039 aligns command availability and retains the file actions in File. Check the window chrome, shortcut routing and state transitions on macOS.
+
+### Session 040 — 2026-12-25
+
+- UI-101 / UI-02 (VERIFY). The fixed default gave 260 of 1280 points and the upper bound omitted the divider. The layout now accounts for the handle before allocating Explorer space. Check the new heading, native selection color, long names, double-click reset and resizing with an expanded project on macOS.

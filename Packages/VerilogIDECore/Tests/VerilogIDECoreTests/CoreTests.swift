@@ -4,6 +4,32 @@ import XCTest
 final class CoreTests: XCTestCase {
     let base = URL(fileURLWithPath: "/proj")
 
+    func testExplorerAutomaticAndSavedWidths() {
+        typealias Split = WorkspaceSidebarLayout
+        XCTAssertEqual(Split(availableWidth: 1280, preferredWidth: Split.automaticWidth).width, 333)
+        XCTAssertEqual(Split(availableWidth: 960, preferredWidth: 0).width, 250)
+        XCTAssertEqual(Split(availableWidth: 1280, preferredWidth: 260).width, 260)
+        XCTAssertEqual(Split(availableWidth: 1280, preferredWidth: .nan).width, 333)
+        XCTAssertEqual(Split(availableWidth: 2000, preferredWidth: 0).width, 420)
+        XCTAssertEqual(Split(availableWidth: 960, preferredWidth: 1).width, 210)
+    }
+
+    func testExplorerDividerBoundsAndRestore() {
+        let narrow = WorkspaceSidebarLayout(availableWidth: 800, preferredWidth: 410)
+        XCTAssertEqual(narrow.handleWidth, 7)
+        XCTAssertEqual(narrow.width, 353)
+        XCTAssertEqual(narrow.adjusted(by: -24), 329)
+        XCTAssertEqual(narrow.adjusted(by: 24), 353)
+        XCTAssertEqual(narrow.adjusted(by: -1000), 210)
+        XCTAssertEqual(narrow.adjusted(by: .nan), 353)
+        XCTAssertEqual(WorkspaceSidebarLayout(availableWidth: 1280, preferredWidth: 410).width, 410)
+        for total in [0.0, 439, 440, 442, 447, 600, 657, 960, 1280] {
+            let split = WorkspaceSidebarLayout(availableWidth: total, preferredWidth: 500)
+            XCTAssertGreaterThanOrEqual(split.width, 0)
+            XCTAssertGreaterThanOrEqual(total - split.width - split.handleWidth, min(total, 440))
+        }
+    }
+
     func testIcarusDiagnostics() {
         let out = """
         src/mux2.v:9: syntax error

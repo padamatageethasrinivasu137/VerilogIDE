@@ -6,18 +6,14 @@ import VerilogIDECore
 struct ContentView: View {
     @EnvironmentObject var app: AppState
     @AppStorage("workspace.sidebarVisible") private var sidebarVisible = true
-    @AppStorage("workspace.sidebarWidth") private var preferredSidebarWidth = 260.0
+    @AppStorage("workspace.sidebarWidth") private var preferredSidebarWidth = WorkspaceSidebarLayout.automaticWidth
     @GestureState private var sidebarDrag: CGFloat = 0
-
-    private func boundedSidebarWidth(_ width: CGFloat, available: CGFloat) -> CGFloat {
-        let upper = max(0, min(420, available - 440))
-        return min(upper, max(min(210, upper), width))
-    }
 
     var body: some View {
         GeometryReader { geometry in
-            let resting = boundedSidebarWidth(CGFloat(preferredSidebarWidth), available: geometry.size.width)
-            let width = boundedSidebarWidth(resting + sidebarDrag, available: geometry.size.width)
+            let split = WorkspaceSidebarLayout(availableWidth: Double(geometry.size.width),
+                                               preferredWidth: preferredSidebarWidth)
+            let width = CGFloat(split.adjusted(by: Double(sidebarDrag)))
             HStack(spacing: 0) {
                 // Keep the explorer mounted and clip its own viewport. Only
                 // the content split changes; the window toolbar is outside it.
@@ -31,18 +27,19 @@ struct ContentView: View {
                 Rectangle()
                     .fill(Color(nsColor: .separatorColor))
                     .frame(width: 1)
-                    .frame(width: sidebarVisible ? 7 : 0)
+                    .frame(width: sidebarVisible ? CGFloat(split.handleWidth) : 0)
                     .contentShape(Rectangle())
                     .opacity(sidebarVisible ? 1 : 0)
                     .allowsHitTesting(sidebarVisible)
                     .accessibilityHidden(!sidebarVisible)
-                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("workspace-sidebar-resize"))
+                    .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("workspace-sidebar-resize"))
                         .updating($sidebarDrag) { value, state, _ in state = value.translation.width }
                         .onEnded { value in
-                            preferredSidebarWidth = Double(boundedSidebarWidth(resting + value.translation.width, available: geometry.size.width))
+                            let next = split.adjusted(by: Double(value.translation.width))
+                            if next != split.width { preferredSidebarWidth = next }
                         })
-                    .onTapGesture(count: 2) { preferredSidebarWidth = 260 }
-                    .help("Drag to resize the explorer. Double-click to reset.")
+                    .onTapGesture(count: 2) { preferredSidebarWidth = WorkspaceSidebarLayout.automaticWidth }
+                    .help("Drag to resize the explorer. Double-click for automatic width.")
                     .accessibilityLabel("Explorer width")
                     .accessibilityValue("\(Int(width)) points")
                     .accessibilityAdjustableAction { direction in
@@ -52,7 +49,7 @@ struct ContentView: View {
                         case .decrement: delta = -24
                         @unknown default: return
                         }
-                        preferredSidebarWidth = Double(boundedSidebarWidth(resting + delta, available: geometry.size.width))
+                        preferredSidebarWidth = split.adjusted(by: Double(delta))
                     }
 
                 WorkspaceDetail()

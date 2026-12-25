@@ -80,8 +80,8 @@ Baseline: 840a338, 2026-12-13. P00–P02 acceptance pending. P03–P05 have part
 - [ ] P05-GATE Ownership and destructive regression tests on temp fixtures; no user files harmed.
 
 ## P06 — owner-approved UI
-- [ ] UI-01 Native traffic lights, compact title/toolbar with Run, Stop, Waveform, Clean; real button states and actions. [Session 039](report.md#session-039) compacted the toolbar and aligned Build commands. Native layout and interaction review pending.
-- [ ] UI-02 Full-height EXPLORER sidebar with approximately 26% reference width, hierarchy, muted blue selection and resizable width.
+- [ ] UI-01 Native traffic lights, compact title/toolbar with Run, Stop, Waveform, Clean; real button states and actions. [Session 039](report.md#session-039) compacted the toolbar and aligned Build commands. Owner reports general success. Detailed layout and keyboard review pending.
+- [ ] UI-02 Full-height EXPLORER sidebar with approximately 26% reference width, hierarchy, muted blue selection and resizable width. [Session 040](report.md#session-040) adds automatic sizing and a heading. Visual and physical resize checks remain open.
 - [ ] UI-03 Active editor tabs with blue top accent; native monospaced code, line gutter and reference dark palette.
 - [ ] UI-04 Shared persisted panel height, bounded drag layout, fixed-height tab/action headers and blue active underline implemented; owner tab-switch/resize acceptance pending.
 - [ ] UI-05 Near-black terminal, real prompt/output, native selection; full-width status bar with live Ready/error/busy and Ln/Col/encoding/language.

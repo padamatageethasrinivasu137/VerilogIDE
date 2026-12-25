@@ -2,7 +2,7 @@
 
 **Established:** 2026-12-13  
 **Source baseline:** [840a338](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe) (owner's integrated Mac source).  
-**Status:** P06 UI-01 toolbar integration underway. CLEAN-06 corrected. P03–P05 have native Mac regression coverage. Earlier acceptance gates remain open. Automatic retention requires opt-in and matching build receipts. Legacy cleanup always requires individual path review.
+**Status:** P06 UI-02 Explorer sizing underway. CLEAN-06 corrected. P03–P05 have native Mac regression coverage. Earlier acceptance gates remain open. Automatic retention requires opt-in and matching build receipts. Legacy cleanup always requires individual path review.
 **Authority:** Owner's scope and approved dark workspace reference supplied 2026-12-13. This document governs development; [checklist.md](checklist.md) is the acceptance ledger, [problems.md](problems.md) the defect register, and [report.md](report.md) the session log.
 
 ## 1. Product and non-goals
@@ -40,7 +40,7 @@ Reproduce the supplied dark workspace mockup as the target, not merely a loose i
 ### Visual requirements (UI-01 through UI-06)
 
 - Native traffic lights at upper left; title VerilogIDE; one compact unified toolbar with prominent green Run, muted Stop when idle, Waveform and Clean in that order. Secondary operations via native menus, contextual actions and shortcuts rather than crowding this toolbar.
-- Full-height left explorer, approximately 26% of the content width in the reference at the reference aspect ratio, with an uppercase EXPLORER heading, hierarchical disclosure controls, indented filenames and rounded muted-blue selection. Resizable sidebar; preserve expanded folders. Explorer continues beside the bottom panel.
+- Full-height left explorer, approximately 26% of the content width in the reference at the reference aspect ratio, with an uppercase EXPLORER heading, hierarchical disclosure controls, indented filenames and rounded muted-blue selection. Resizable sidebar; preserve expanded folders. Explorer continues beside the bottom panel. Automatic width follows 26% within the existing 210–420 point bounds. Dragging saves a fixed width. Double-clicking restores automatic sizing.
 - Right-side editor fills the upper workspace. Compact horizontal file tabs: active tab has a blue top accent, close control, dark editor background; inactive tab muted. Dirty-state indicator and file path tooltip. Monospaced code, muted line-number gutter, lavender keywords, mint accents, subtle gray text; real selection and insertion cursor.
 - Lower panel is confined to the right side and initially about 35–38% of the right workspace excluding tabs. Resizable and toggleable. Visible tab order exactly Terminal, Problems, Simulation, Signals; active tab has blue underline. Other useful functions (e.g. search, history, output) may be accessible via menus or contextual views without adding permanent tabs to this strip.
 - Terminal near-black background, mint prompt/command accents where emitted by the real shell, neutral output, native selection, stable caret and scrollback. Do not fake prompts, command output or PASS messages.

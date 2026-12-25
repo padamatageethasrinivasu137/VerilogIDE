@@ -201,7 +201,14 @@ struct SidebarView: View {
     @EnvironmentObject var app: AppState
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("EXPLORER")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 14)
+                .frame(height: 32)
+                .accessibilityAddTraits(.isHeader)
+            Divider()
             if app.rootNodes.isEmpty {
                 emptySidebar
             } else {
@@ -276,6 +283,9 @@ struct SidebarView: View {
 
             Text(root.name)
                 .fontWeight(.semibold)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(root.url.path)
 
             Spacer(minLength: 4)
 

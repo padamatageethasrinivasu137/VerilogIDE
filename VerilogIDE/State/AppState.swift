@@ -543,6 +543,10 @@ final class AppState: ObservableObject {
 
     // MARK: Tabs
     func openFile(_ url: URL, line: Int? = nil, focusEditor: Bool = true) {
+        if url.pathExtension.lowercased() == "vcd", line == nil {
+            openWaveform(vcdURL: url, inspectOnly: true)
+            return
+        }
         // Opening a source while typing in the shell must not request
         // editor focus. Explicit navigation to a location still targets it.
         let focusEditor = focusEditor && (line != nil || !terminals.hasFocusedSession)
@@ -1065,7 +1069,12 @@ final class AppState: ObservableObject {
     func moveSignal(from source: IndexSet, to destination: Int, in ordered: [VCDVariable]) {
         var ids = ordered.map(\.id)
         ids.move(fromOffsets: source, toOffset: destination)
-        signalOrder = ids
+        let reordered = Set(ids)
+        let byID = Dictionary(uniqueKeysWithValues: activity.signalVariables.map { ($0.id, $0) })
+        var next = ids.makeIterator()
+        // A filtered list can be reordered without dropping hidden signals.
+        signalOrder = signalOrder.map { reordered.contains($0) ? (next.next() ?? $0) : $0 }
+        activity.signalVariables = signalOrder.compactMap { byID[$0] }
         activity.persistSignalOrder()
     }
 

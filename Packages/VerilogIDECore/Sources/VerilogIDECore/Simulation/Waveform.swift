@@ -44,6 +44,8 @@ public struct VCDInfo: Sendable {
     public let variables: [VCDVariable]
     /// Last VCD timestamp, expressed in native VCD ticks.
     public let endTime: UInt64
+    public let trace: VCDTrace
+    public let id = UUID()
     public var scopes: [String] { Array(Set(variables.map { $0.scopePath.joined(separator: ".") })).sorted() }
 
     /// One representative per VCD identifier. Different hierarchy paths can alias
@@ -83,7 +85,7 @@ public struct VCDInfo: Sendable {
 }
 
 public enum WaveformError: LocalizedError {
-    case missing(URL), empty(URL), notVCD(URL), noVariables(URL), noData(URL)
+    case missing(URL), empty(URL), notVCD(URL), noVariables(URL), noData(URL), invalid(String)
     case gtkwaveMissing, launchFailed(String)
     public var errorDescription: String? {
         switch self {
@@ -91,7 +93,8 @@ public enum WaveformError: LocalizedError {
         case .empty(let u): return "Waveform file is empty: \(u.lastPathComponent)"
         case .notVCD(let u): return "\(u.lastPathComponent) is not a valid VCD file (no $enddefinitions section)."
         case .noVariables(let u): return "\(u.lastPathComponent) declares no signals. Check that $dumpvars names the testbench module."
-        case .noData(let u): return "\(u.lastPathComponent) has a header but no valid timestamp records."
+        case .noData(let u): return "\(u.lastPathComponent) has no timestamped signal changes."
+        case .invalid(let reason): return reason
         case .gtkwaveMissing: return "GTKWave is not installed or its path is not configured. The simulation itself succeeded; open the VCD later with Open Waveform."
         case .launchFailed(let m): return "GTKWave failed to launch: \(m)"
         }
@@ -101,7 +104,7 @@ public enum WaveformError: LocalizedError {
 public enum WaveformLaunchResult: Sendable {
     case running
     case handedOff
-    case reloaded
+    case alreadyOpen
     case reusedNeedsManualReload
     case launchInProgress
 }
@@ -113,75 +116,34 @@ public final class WaveformManager: @unchecked Sendable {
         let process: Process
         let control: URL
         let handedOff: Bool
+        let file: FileStamp?
+        let signals: [String]?
+        let saveFile: URL?
+    }
+
+    private struct FileStamp: Equatable {
+        let inode: UInt64
+        let bytes: UInt64
+        let modified: Date
+
+        init?(_ url: URL) {
+            guard let info = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  let node = info[.systemFileNumber] as? NSNumber,
+                  let length = info[.size] as? NSNumber,
+                  let date = info[.modificationDate] as? Date else { return nil }
+            inode = node.uint64Value
+            bytes = length.uint64Value
+            modified = date
+        }
     }
     private var viewers: [URL: Viewer] = [:]
     private var inFlight: Set<URL> = []
     public init(locator: ToolLocator = .shared) { self.locator = locator }
 
-    /// Validates a VCD (exists, non-empty, has definitions and value changes) and reads its signal hierarchy.
-    public static func inspect(_ url: URL) throws -> VCDInfo {
-        guard FileManager.default.fileExists(atPath: url.path) else { throw WaveformError.missing(url) }
-        let size = ((try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? Int) ?? 0
-        guard size > 0 else { throw WaveformError.empty(url) }
-        let fh = try FileHandle(forReadingFrom: url); defer { try? fh.close() }
-        let chunk = try fh.read(upToCount: 8 * 1024 * 1024) ?? Data()
-        let text = String(decoding: chunk, as: UTF8.self)
-        guard let endDefs = text.range(of: "$enddefinitions") else { throw WaveformError.notVCD(url) }
-        let tokens = text[..<endDefs.lowerBound].split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        var scope: [String] = [], vars: [VCDVariable] = [], timescale: String?
-        var i = 0
-        func upToEnd(_ from: Int) -> ([String], Int) {
-            var j = from, out: [String] = []
-            while j < tokens.count, tokens[j] != "$end" { out.append(tokens[j]); j += 1 }
-            return (out, j + 1)
-        }
-        while i < tokens.count {
-            switch tokens[i] {
-            case "$timescale": let (t, n) = upToEnd(i + 1); timescale = t.joined(); i = n
-            case "$scope": let (t, n) = upToEnd(i + 1); if t.count >= 2 { scope.append(t[1]) }; i = n
-            case "$upscope": let (_, n) = upToEnd(i + 1); if !scope.isEmpty { scope.removeLast() }; i = n
-            case "$var":
-                let (t, n) = upToEnd(i + 1)
-                if t.count >= 4 {
-                    vars.append(VCDVariable(name: t[3], scopePath: scope, type: t[0], width: Int(t[1]) ?? 1,
-                                            rangeSuffix: t.count > 4 ? t[4] : "", identifierCode: t[2]))
-                }
-                i = n
-            default: i += 1
-            }
-        }
-        guard !vars.isEmpty else { throw WaveformError.noVariables(url) }
-        let after = text[endDefs.upperBound...]
-        guard after.contains("#") else { throw WaveformError.noData(url) }
-        let endTime = try lastTimestamp(in: url)
-        return VCDInfo(url: url, bytes: size, timescale: timescale, variables: vars, endTime: endTime)
-    }
-
-    /// Scans timestamp records without loading the complete value-change section into memory.
-    private static func lastTimestamp(in url: URL) throws -> UInt64 {
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        var carry = ""
-        var last: UInt64?
-        while true {
-            let data = try handle.read(upToCount: 1024 * 1024) ?? Data()
-            if data.isEmpty { break }
-            let text = carry + String(decoding: data, as: UTF8.self)
-            var lines = text.components(separatedBy: "\n")
-            carry = lines.popLast() ?? ""
-            for rawLine in lines {
-                let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
-                if line.first == "#", let tick = UInt64(line.dropFirst()) {
-                    last = max(last ?? 0, tick)
-                }
-            }
-        }
-        let finalLine = carry.trimmingCharacters(in: .whitespacesAndNewlines)
-        if finalLine.first == "#", let tick = UInt64(finalLine.dropFirst()) {
-            last = max(last ?? 0, tick)
-        }
-        guard let last else { throw WaveformError.noData(url) }
-        return last
+    /// Read metadata and a bounded trace in one pass. Keep the complete end time
+    /// even when a waveform exceeds the local preview budget.
+    public static func inspect(_ url: URL, cancelled: () -> Bool = { false }) throws -> VCDInfo {
+        try VCDReader.read(url, cancelled: cancelled)
     }
 
     /// GTKWave's base-2 zoom is expressed as a negative exponent of time
@@ -197,6 +159,13 @@ public final class WaveformManager: @unchecked Sendable {
 
     /// Writes selected canonical signals and a full-range startup zoom fallback.
     public static func writeSaveFile(vcd: URL, signals: [VCDVariable], endTime: UInt64, timescale: String? = nil, paneWidth: Double = 900, to url: URL) throws {
+        // Save files are line oriented. Do not interpret a path or an HDL
+        // identifier as a new GTKWave configuration directive.
+        guard !vcd.path.contains(where: \.isNewline), signals.allSatisfy({ signal in
+            guard let first = signal.gtkwaveName.first else { return false }
+            return !signal.gtkwaveName.contains(where: \.isNewline)
+                && (first.isLetter || first.isNumber || "_$\\\\".contains(first))
+        }) else { throw WaveformError.invalid("This waveform has a path or signal name that GTKWave cannot safely display.") }
         let escapedPath = vcd.path
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
@@ -208,99 +177,20 @@ public final class WaveformManager: @unchecked Sendable {
         try s.write(to: url, atomically: true, encoding: .utf8)
     }
 
-    /// A private, per-viewer control directory contains only our own script and
-    /// request/acknowledgment files. The script never evaluates request contents.
-    private static func makeControlDirectory() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("verilogide-wave-" + UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false,
-                                                attributes: [.posixPermissions: 0o700])
-        do {
-            // Encode the directory as hex to avoid Tcl quoting/injection issues
-            // even if TMPDIR contains whitespace or special characters.
-            let hex = dir.path.utf8.map { String(format: "%02x", $0) }.joined()
-            let script = """
-            set ideDir [encoding convertfrom utf-8 [binary format H* \(hex)]]
-            set ideRequest [file join $ideDir request]
-            set ideAck [file join $ideDir ack]
-            set ideHeartbeat [file join $ideDir heartbeat]
-            if {[file isdirectory $ideDir]} {
-                catch {
-                    set ideHandle [open $ideHeartbeat w]
-                    puts -nonewline $ideHandle [pid]
-                    close $ideHandle
-                }
-                if {[file exists $ideRequest]} {
-                    set ideHandle [open $ideRequest r]
-                    set ideToken [read $ideHandle]
-                    close $ideHandle
-                    file delete -- $ideRequest
-                    # Presentation must not depend on the reload succeeding.
-                    catch {gtkwave::presentWindow}
-                    if {![catch {gtkwave::reLoadFile} ideError]} {
-                        catch {gtkwave::setZoomRangeTimes [gtkwave::getMinTime] [gtkwave::getMaxTime]}
-                        set ideHandle [open $ideAck w]
-                        puts -nonewline $ideHandle $ideToken
-                        close $ideHandle
-                    } else {
-                        catch {
-                            set ideHandle [open [file join $ideDir reload-error] w]
-                            puts -nonewline $ideHandle $ideError
-                            close $ideHandle
-                        }
-                    }
-                }
-            }
-            """
-            try script.write(to: dir.appendingPathComponent("reload.tcl"), atomically: true, encoding: .utf8)
-            return dir
-        } catch {
-            try? FileManager.default.removeItem(at: dir)
-            throw error
-        }
-    }
-
-    private static func heartbeatAge(_ viewer: Viewer) -> TimeInterval? {
-        let url = viewer.control.appendingPathComponent("heartbeat")
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let date = attrs[.modificationDate] as? Date else { return nil }
-        return Date().timeIntervalSince(date)
-    }
-
-    /// A live PID belonging to this VCD's tracked viewer, never a stale launcher PID.
-    /// The UI can activate it independently of optional Tcl reload support.
+    /// The process must still be running. A detached launcher is not proof
+    /// of ownership of a viewer, even if its old PID has been recycled.
     public func viewerProcessIdentifier(for vcd: URL) -> Int32? {
         let key = vcd.resolvingSymlinksInPath().standardizedFileURL
-        guard let viewer = lock.withLock({ viewers[key] }) else { return nil }
-        if let age = Self.heartbeatAge(viewer), age < 5,
-           let text = try? String(contentsOf: viewer.control.appendingPathComponent("heartbeat"), encoding: .utf8),
-           let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 0 {
-            return pid
-        }
-        return viewer.process.isRunning ? viewer.process.processIdentifier : nil
+        guard let viewer = lock.withLock({ viewers[key] }),
+              !viewer.handedOff, viewer.process.isRunning else { return nil }
+        return viewer.process.processIdentifier
     }
 
-    public func reloadDiagnostic(for vcd: URL) -> String? {
+    public func viewerExitedAbnormally(for vcd: URL) -> Bool {
         let key = vcd.resolvingSymlinksInPath().standardizedFileURL
-        guard let viewer = lock.withLock({ viewers[key] }) else { return nil }
-        let url = viewer.control.appendingPathComponent("reload-error")
-        guard let data = try? Data(contentsOf: url), !data.isEmpty else { return nil }
-        return String(decoding: data.prefix(2048), as: UTF8.self)
-    }
-
-    private static func reload(_ viewer: Viewer) async throws -> WaveformLaunchResult {
-        let token = UUID().uuidString
-        try? FileManager.default.removeItem(at: viewer.control.appendingPathComponent("reload-error"))
-        try token.write(to: viewer.control.appendingPathComponent("request"),
-                        atomically: true, encoding: .utf8)
-        for _ in 0..<15 {
-            try await Task.sleep(nanoseconds: 200_000_000)
-            if (try? String(contentsOf: viewer.control.appendingPathComponent("ack"), encoding: .utf8)) == token {
-                return .reloaded
-            }
-            if !viewer.handedOff && !viewer.process.isRunning { break }
-        }
-        return .reusedNeedsManualReload
+        guard let viewer = lock.withLock({ viewers[key] }),
+              !viewer.handedOff, !viewer.process.isRunning else { return false }
+        return viewer.process.terminationReason != .exit || viewer.process.terminationStatus != 0
     }
 
     /// Request a viewer launch, retaining bounded startup diagnostics. Neither
@@ -320,20 +210,24 @@ public final class WaveformManager: @unchecked Sendable {
         guard reserved else { return .launchInProgress }
         defer { lock.withLock { _ = inFlight.remove(key) } }
 
+        let stamp = FileStamp(key)
+        let names = selection?.map(\.gtkwaveName)
         if let existing = lock.withLock({ viewers[key] }) {
-            let age = Self.heartbeatAge(existing)
-            // A live directly launched process or a fresh Tcl heartbeat proves
-            // that the existing viewer is still available. A handoff without
-            // any heartbeat is ambiguous: do not create a second window.
-            if existing.process.isRunning || (age.map { $0 < 5 } ?? false) ||
-                (existing.handedOff && age == nil) {
-                return try await Self.reload(existing)
+            // The macOS GTKWave 3.4.0 reload path can crash inside
+            // reload_into_new_context_2. Never issue a live reload. Reuse the
+            // window, but explicitly distinguish it from a fresh IDE trace.
+            if existing.process.isRunning || existing.handedOff {
+                if !existing.handedOff, stamp != nil, stamp == existing.file,
+                   names == existing.signals, saveFile == existing.saveFile { return .alreadyOpen }
+                return .reusedNeedsManualReload
             }
             lock.withLock { _ = viewers.removeValue(forKey: key) }
             try? fm.removeItem(at: existing.control)
         }
 
-        let control = try Self.makeControlDirectory()
+        let control = fm.temporaryDirectory
+            .appendingPathComponent("verilogide-wave-" + UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: control, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         var keepControl = false
         defer { if !keepControl { try? fm.removeItem(at: control) } }
         let process = Process()
@@ -359,10 +253,8 @@ public final class WaveformManager: @unchecked Sendable {
             arguments += ["-r", rcFile.path]
         }
 
-        arguments += ["-R", control.appendingPathComponent("reload.tcl").path, "-P", "500"]
         if exe.hasSuffix(".app") {
             // Prefer the bundle executable so we can track its actual lifetime.
-            // Some distribution launchers hand off; the Tcl heartbeat covers that.
             if let executable = Bundle(url: URL(fileURLWithPath: exe))?.executableURL,
                fm.isExecutableFile(atPath: executable.path) {
                 process.executableURL = executable
@@ -403,7 +295,9 @@ public final class WaveformManager: @unchecked Sendable {
         }
         // Close the parent's writer; the launched process owns its duplicate.
         try? output.fileHandleForWriting.close()
-        try await Task.sleep(nanoseconds: 1_000_000_000)
+        // Once started, register the viewer even if the caller was canceled.
+        // Otherwise a second click can produce a duplicate window.
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
         if !process.isRunning {
             if process.terminationStatus != 0 || process.terminationReason != .exit {
                 // Give the reader a bounded opportunity to consume the final bytes.
@@ -413,12 +307,16 @@ public final class WaveformManager: @unchecked Sendable {
                 let detail = diagnostic.isEmpty ? "No startup diagnostic was emitted." : diagnostic
                 throw WaveformError.launchFailed("\(exe) exited with status \(process.terminationStatus). \(detail)")
             }
-            lock.withLock { viewers[key] = Viewer(process: process, control: control, handedOff: true) }
+            lock.withLock { viewers[key] = Viewer(process: process, control: control, handedOff: true, file: stamp, signals: names, saveFile: saveFile) }
             keepControl = true
             return .handedOff
         }
         // Retain each live viewer independently; different VCDs can coexist.
-        lock.withLock { viewers[key] = Viewer(process: process, control: control, handedOff: false) }
+        process.terminationHandler = { _ in
+            // Only this manager's private save file and zoom settings.
+            try? FileManager.default.removeItem(at: control)
+        }
+        lock.withLock { viewers[key] = Viewer(process: process, control: control, handedOff: false, file: stamp, signals: names, saveFile: saveFile) }
         keepControl = true
         return .running
     }

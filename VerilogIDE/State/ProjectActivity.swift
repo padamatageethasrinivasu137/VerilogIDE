@@ -13,6 +13,10 @@ final class ProjectActivity: ObservableObject {
     @Published var logs: [LogChannel: [LogLine]] = [:]
     @Published var lastVCD: VCDInfo?
     @Published var waveformIsPrevious = false
+    @Published var waveformIsExternal = false
+    @Published var viewerNotice: String?
+    @Published var signalVariables: [VCDVariable] = []
+    @Published var previewSignals = false
     @Published var selectedSignals: Set<String> = []
     @Published var signalOrder: [String] = []
     @Published var history: [BuildRecord] = []
@@ -39,6 +43,9 @@ final class ProjectActivity: ObservableObject {
     func clearWaveform() {
         lastVCD = nil
         waveformIsPrevious = false
+        waveformIsExternal = false
+        viewerNotice = nil
+        signalVariables = []
         selectedSignals = []
         signalOrder = []
     }
@@ -48,7 +55,7 @@ final class ProjectActivity: ObservableObject {
     }
 
     func persistSignalOrder() {
-        UserDefaults.standard.set(signalOrder, forKey: orderKey)
+        UserDefaults.standard.set(Array(signalOrder.prefix(4000)), forKey: orderKey)
     }
 
     func loadWaveform(_ info: VCDInfo, fromRun: Bool) {
@@ -56,15 +63,22 @@ final class ProjectActivity: ObservableObject {
         let previous = waveformIsPrevious
         let previouslySelected = selectedSignals
         let oldIDs = Set(signalOrder)
+        // Default to the testbench ports, but keep aliases and internal
+        // signals addressable by their full hierarchical path.
         let primary = info.orderedVariables.map(\.id)
         let defaults = UserDefaults.standard
         let order = defaults.stringArray(forKey: orderKey) ?? defaults.stringArray(forKey: "verilogIDE.signalOrder") ?? []
-        let available = Set(primary)
+        let byID = Dictionary(info.variables.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var seen = Set<String>()
-        signalOrder = (order + primary).filter { available.contains($0) && seen.insert($0).inserted }
-        selectedSignals = same ? previouslySelected.intersection(available).union(available.subtracting(oldIDs)) : available
+        let ids = (order + primary + info.variables.map(\.id)).filter { byID[$0] != nil && seen.insert($0).inserted }
+        signalOrder = ids
+        signalVariables = ids.compactMap { byID[$0] }
+        let initial = Set((primary.isEmpty ? ids : primary).prefix(400))
+        selectedSignals = same ? previouslySelected.intersection(seen).union(initial.subtracting(oldIDs)) : initial
         lastVCD = info
         waveformIsPrevious = same && !fromRun && previous
+        waveformIsExternal = !fromRun && (!same || waveformIsExternal)
+        if !same { viewerNotice = nil }
     }
 }
 

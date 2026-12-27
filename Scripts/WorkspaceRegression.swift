@@ -24,6 +24,9 @@ extension TerminalRegression {
         try wait("AppState executes Icarus") { !app.isBusy }
         guard let wave = app.lastVCD?.url, wave.path == root.appendingPathComponent("simulation/wave.vcd").path,
               !app.isOpeningWaveform else { throw Failure(check: app.statusText) }
+        try check("native time cursor reads initial and final changes",
+            app.lastVCD?.trace.count == 2 && app.lastVCD?.endTime == 3 &&
+            app.lastVCD?.variables.first.map { app.lastVCD?.trace.value(of: $0, at: 1) == "1" } == true)
         if ProcessInfo.processInfo.environment["VERIFY_GTKWAVE"] == "1" {
             try verifyViewer(app, wave: wave)
         }
@@ -131,12 +134,20 @@ extension TerminalRegression {
             throw Failure(check: "Viewer ownership not confirmed")
         }
         defer { if !viewer.isTerminated { viewer.terminate() } }
+        guard let source = app.activeTab else { throw Failure(check: "viewer fixture source") }
+        let originalSource = source.text
+        source.text = originalSource.replacingOccurrences(of: "#2 $finish", with: "#12 $finish")
         let previous = try wave.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
         app.runSimulation()
         try wait("Icarus rerun with viewer open") { !app.isBusy }
         let replacement = try wave.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
         try check("fresh waveform at same URL", app.lastVCD?.url == wave && !app.waveformIsPrevious &&
                   previous != nil && replacement != nil && previous?.isEqual(replacement) == false)
+        try check("new end time in native trace with earlier GTKWave view identified",
+                  app.lastVCD?.endTime == 13 && app.activity.previewSignals && app.bottomTab == .signals
+                  && app.activity.viewerNotice?.contains("earlier view") == true)
+        source.text = originalSource
+        try check("restore private testbench", app.saveAll())
         viewer.hide()
         try wait("test viewer hidden") { viewer.isHidden && !viewer.isActive }
         try activateHost(window)
@@ -162,5 +173,47 @@ extension TerminalRegression {
         print(app.logs[.sim]?.last?.text ?? "No viewer message")
         viewer.terminate()
         try wait("test viewer exited") { viewer.isTerminated }
+        try wait("viewer registration expires on close") { app.waveform.viewerProcessIdentifier(for: wave) == nil }
+        try check("no abnormal viewer exit on rerun", !app.waveform.viewerExitedAbnormally(for: wave))
+
+        func anotherViewer(for path: URL, excluding other: Int32) throws -> NSRunningApplication {
+            app.openWaveform(vcdURL: path)
+            try wait("open \(path.lastPathComponent) after viewer close") { !app.isOpeningWaveform }
+            guard let id = app.waveform.viewerProcessIdentifier(for: path), id != other,
+                  let child = NSRunningApplication(processIdentifier: id),
+                  child.executableURL?.lastPathComponent.lowercased() == "gtkwave" else {
+                throw Failure(check: "new viewer process")
+            }
+            let parentCheck = Process()
+            let stream = Pipe()
+            parentCheck.executableURL = URL(fileURLWithPath: "/bin/ps")
+            parentCheck.arguments = ["-p", String(id), "-o", "ppid="]
+            parentCheck.standardOutput = stream
+            try parentCheck.run()
+            parentCheck.waitUntilExit()
+            let ppid = String(decoding: stream.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            guard Int32(ppid.trimmingCharacters(in: .whitespacesAndNewlines)) == getpid() else {
+                throw Failure(check: "new viewer ownership")
+            }
+            return child
+        }
+        let fresh = try anotherViewer(for: wave, excluding: pid)
+        defer { if !fresh.isTerminated { fresh.terminate() } }
+        try check("reopened waveform has latest ticks with no stale warning",
+                  app.lastVCD?.endTime == 13 && app.activity.viewerNotice == nil)
+        let separate = wave.deletingLastPathComponent().appendingPathComponent("separate.vcd")
+        try FileManager.default.copyItem(at: wave, to: separate)
+        let second = try anotherViewer(for: separate, excluding: fresh.processIdentifier)
+        defer { if !second.isTerminated { second.terminate() } }
+        try check("distinct waveform windows coexist", !fresh.isTerminated && !second.isTerminated &&
+                  app.waveform.viewerProcessIdentifier(for: wave) == fresh.processIdentifier)
+        fresh.terminate()
+        second.terminate()
+        try wait("owned viewers both closed") { fresh.isTerminated && second.isTerminated }
+        app.openFile(wave)
+        try wait("Explorer opens native VCD without another external process") {
+            !app.isOpeningWaveform && app.lastVCD?.url == wave && app.activeTab === source &&
+            app.waveform.viewerProcessIdentifier(for: wave) == nil
+        }
     }
 }

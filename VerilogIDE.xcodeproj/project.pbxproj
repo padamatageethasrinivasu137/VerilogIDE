@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		BFC000000000000000000003 /* SignalsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFC000000000000000000003 /* SignalsPanel.swift */; };
 		BFC000000000000000000002 /* WorkspaceSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFC000000000000000000002 /* WorkspaceSession.swift */; };
 		BFC000000000000000000001 /* ProjectActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFC000000000000000000001 /* ProjectActivity.swift */; };
 		A1B2C3D4E5F60718293A4B5C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6C36FFE920F24CEDB7CFDBFC /* Assets.xcassets */; };
@@ -29,6 +30,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		AFC000000000000000000003 /* SignalsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SignalsPanel.swift"; sourceTree = "<group>"; };
 		AFC000000000000000000002 /* WorkspaceSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSession.swift"; sourceTree = "<group>"; };
 		AFC000000000000000000001 /* ProjectActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProjectActivity.swift"; sourceTree = "<group>"; };
 		A0E400000000000000000007 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
@@ -101,6 +103,7 @@
 			isa = PBXGroup;
 			children = (
 				3360681CD2B2820C4E68653E /* Sheets.swift */,
+				AFC000000000000000000003 /* SignalsPanel.swift */,
 				D5D01D9DB2168CD9B1365619 /* WorkspaceViews.swift */,
 			);
 			path = Views;
@@ -275,6 +278,7 @@
 				BFC000000000000000000001 /* ProjectActivity.swift in Sources */,
 				14527E39F7B572CBF7932A95 /* TerminalView.swift in Sources */,
 				DBE6E736551E696F4B1C723A /* Sheets.swift in Sources */,
+				BFC000000000000000000003 /* SignalsPanel.swift in Sources */,
 				14A23D8F4D593A0C53C0C821 /* WorkspaceViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

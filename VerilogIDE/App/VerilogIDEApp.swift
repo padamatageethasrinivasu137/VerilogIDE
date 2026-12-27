@@ -66,6 +66,8 @@ struct VerilogIDEApp: App {
                 Button("New Project…") { app.sheet = .newSimProject }
                 Divider()
                 Button("Open File…") { app.openFilePanel() }.keyboardShortcut("o")
+                Button("Inspect Waveform…") { app.openWaveform(inspectOnly: true, chooseFile: true) }
+                    .disabled(app.isOpeningWaveform)
                 Button("Open Folder…") { app.openFolderPanel() }.keyboardShortcut("o", modifiers: [.command, .shift])
                 Menu("Open Recent") {
                     ForEach(app.recentProjects, id: \.self) { u in Button(recentProjectLabel(u, among: app.recentProjects)) { app.addRoot(u) } }

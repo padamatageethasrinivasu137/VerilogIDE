@@ -226,6 +226,9 @@ final class CoreTests: XCTestCase {
         let launcher = root.appendingPathComponent("fake-gtkwave")
         let script = """
         #!/bin/sh
+        for arg in "$@"; do
+            case "$arg" in -R|-P|-S|*reload.tcl) echo "unsafe live reload argument" >&2; exit 10;; esac
+        done
         if [ "$1" != "-f" ] || [ ! "$2" -ef "$PWD/test.vcd" ] || [ "$3" != "-a" ] || [ ! "$4" -ef "$PWD/test.gtkw" ] || [ "$5" != "-r" ] || [ ! -f "$6" ]; then
             echo 'unexpected launch arguments' >&2
             exit 9

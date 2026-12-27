@@ -663,7 +663,7 @@ struct PanelToolbar<Content: View>: View {
     }
 }
 
-private struct PanelEmptyState: View {
+struct PanelEmptyState: View {
     let title: String
     let icon: String
     let description: String
@@ -848,88 +848,6 @@ struct SimulationPanel: View {
             }
             Divider()
             LogView(lines: app.logs[.sim] ?? [])
-        }
-    }
-}
-
-struct SignalsPanel: View {
-    @EnvironmentObject var app: AppState
-    @State private var editingOrder = false
-    private var ordered: [VCDVariable] {
-        guard let v = app.lastVCD else { return [] }
-
-        // A VCD can declare the same logical net in the testbench and DUT.
-        // Keep one row per name, preferring the shallowest (testbench) scope.
-        // Filtering the original array preserves the established signal order.
-        let parsed = v.orderedVariables
-        var preferredByName: [String: VCDVariable] = [:]
-        for signal in parsed {
-            if let current = preferredByName[signal.name] {
-                if signal.scopePath.count < current.scopePath.count {
-                    preferredByName[signal.name] = signal
-                }
-            } else {
-                preferredByName[signal.name] = signal
-            }
-        }
-        let base = parsed.filter { preferredByName[$0.name]?.id == $0.id }
-
-        guard !app.signalOrder.isEmpty else { return base }
-        let byID = Dictionary(base.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return app.signalOrder.compactMap { byID[$0] } + base.filter { !app.signalOrder.contains($0.id) }
-    }
-    var body: some View {
-        if app.lastVCD != nil {
-            VStack(spacing: 0) {
-                PanelToolbar {
-                    Text(app.waveformIsPrevious ? "Previous waveform" : "Signal order").font(.callout.weight(.semibold))
-                        .help("Clock → Reset → Control → Inputs → Outputs")
-                    Spacer()
-                    Button(editingOrder ? "Done" : "Reorder") { editingOrder.toggle() }.controlSize(.small)
-                    Button("All") { app.selectedSignals = Set(ordered.map(\.id)) }.controlSize(.small)
-                    Button("None") { app.selectedSignals = [] }.controlSize(.small)
-                    Button("Clear") { app.selectedSignals = []; app.lastVCD = nil; app.signalOrder = [] }.controlSize(.small)
-                    Button("Open") { app.openWaveform() }.controlSize(.small).buttonStyle(.borderedProminent)
-                }
-                Divider()
-                List {
-                    ForEach(Array(ordered.enumerated()), id: \.element.id) { index, signal in
-                        HStack(spacing: 8) {
-                            Toggle(isOn: Binding(get: { app.selectedSignals.contains(signal.id) }, set: { on in
-                                if on { app.selectedSignals.insert(signal.id) } else { app.selectedSignals.remove(signal.id) }
-                            })) {
-                                HStack(spacing: 8) {
-                                    Text(signal.name).font(.system(.callout, design: .monospaced))
-                                    Text(signal.width > 1 ? "[\(signal.width - 1):0]" : "").font(.caption).foregroundStyle(.secondary)
-                                    Spacer()
-                                    Text(signal.kind.rawValue.capitalized).font(.caption2).foregroundStyle(.secondary)
-                                    Text(signal.scopePath.joined(separator: ".")).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
-                                }
-                            }.toggleStyle(.checkbox)
-
-                            if editingOrder {
-                                Button { app.moveSignal(from: IndexSet(integer: index), to: max(0, index - 1), in: ordered) } label: {
-                                    Image(systemName: "arrow.up").frame(width: 20)
-                                }
-                                .buttonStyle(.borderless)
-                                .disabled(index == 0)
-                                Button { app.moveSignal(from: IndexSet(integer: index), to: min(ordered.count, index + 2), in: ordered) } label: {
-                                    Image(systemName: "arrow.down").frame(width: 20)
-                                }
-                                .buttonStyle(.borderless)
-                                .disabled(index == ordered.count - 1)
-                            }
-                        }
-                    }
-                }
-                .listStyle(.plain)
-            }
-        } else {
-            VStack(spacing: 0) {
-                PanelToolbar { Text("Signal order").font(.callout.weight(.semibold)); Spacer() }
-                Divider()
-                PanelEmptyState(title: "No Waveform Signals", icon: "waveform", description: "Run a simulation to inspect the testbench signals.")
-            }
         }
     }
 }

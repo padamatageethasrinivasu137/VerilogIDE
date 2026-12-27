@@ -96,7 +96,7 @@ struct SimulationOutput {
               let source = Receipt(staged), DocumentSafety.contains(workingDirectory, staged) else {
             throw SimulationError.ioError("Simulation produced no regular, unlinked waveform.")
         }
-        let info = try WaveformManager.inspect(staged)
+        let info = try WaveformManager.inspect(staged, cancelled: cancelled)
         if cancelled() { throw CancellationError() }
         let folder = requested.deletingLastPathComponent()
         try Self.prepare(folder, under: plan.projectRoot)
@@ -131,6 +131,6 @@ struct SimulationOutput {
             throw SimulationError.ioError("The published waveform changed unexpectedly.")
         }
         return (VCDInfo(url: destination, bytes: info.bytes, timescale: info.timescale,
-                        variables: info.variables, endTime: info.endTime), receipt)
+                        variables: info.variables, endTime: info.endTime, trace: info.trace), receipt)
     }
 }

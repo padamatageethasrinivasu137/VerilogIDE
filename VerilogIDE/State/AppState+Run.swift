@@ -371,11 +371,32 @@ extension AppState {
         if let info = outcome.vcd {
             owner.loadWaveform(info, fromRun: true)
             owner.statusText = "Simulation finished — waveform ready"
-            if autoLaunch && activity === owner && !cancelRequested { openWaveform(vcdURL: info.url) }
+            guard activity === owner, !cancelRequested else { return }
+            if UserDefaults.standard.bool(forKey: "waveform.showAfterRun") {
+                owner.previewSignals = true
+                bottomTab = .signals
+                showBottomPanel = true
+            }
+            if waveform.viewerProcessIdentifier(for: info.url) != nil {
+                showViewerNotice(owner, message: Self.viewerRefreshHint)
+            } else if waveform.viewerExitedAbnormally(for: info.url) {
+                showViewerNotice(owner, message: "GTKWave quit unexpectedly. Inspect the current trace here or open GTKWave again when ready.")
+            } else if autoLaunch { openWaveform(vcdURL: info.url, automatic: true) }
         } else { owner.statusText = outcome.vcdProblem ?? "Simulation finished (no waveform requested)" }
     }
 
-    /// Native cooperative activation, independent of optional GTKWave Tcl support.
+    private static let viewerRefreshHint = "GTKWave still has the earlier view. Close that window, then open GTKWave again to see the latest trace or selection."
+
+    private func showViewerNotice(_ owner: ProjectActivity, message: String) {
+        owner.viewerNotice = message
+        owner.log(.sim, LogLine(message, .info))
+        guard owner === activity else { return }
+        owner.previewSignals = true
+        bottomTab = .signals
+        showBottomPanel = true
+    }
+
+    /// Native cooperative activation, independent of the viewer's reload support.
     /// Prefer the exact managed process; a detached launcher can be resolved by
     /// the full VCD title if macOS makes window metadata available.
     @discardableResult
@@ -415,14 +436,14 @@ extension AppState {
             app.activate(options: []) || app.isActive
     }
 
-    func openWaveform(vcdURL: URL? = nil) {
+    func openWaveform(vcdURL: URL? = nil, inspectOnly: Bool = false, chooseFile: Bool = false, automatic: Bool = false) {
         guard !isOpeningWaveform else { return }
         let owner = activity
         let operationID = owner.operationID
         isOpeningWaveform = true
         Task {
             defer { isOpeningWaveform = false }
-            var url = vcdURL ?? owner.lastVCD?.url
+            var url = chooseFile ? nil : (vcdURL ?? owner.lastVCD?.url)
 
             if url == nil {
                 let panel = NSOpenPanel()
@@ -441,35 +462,43 @@ extension AppState {
             }
 
             do {
-                let info = try await Task.detached { try WaveformManager.inspect(url) }.value
+                let info: VCDInfo
+                if automatic, let fresh = owner.lastVCD, fresh.url == url { info = fresh }
+                else { info = try await Task.detached { try WaveformManager.inspect(url) }.value }
                 guard owner.operationID == operationID, activity === owner else { return }
-                owner.loadWaveform(info, fromRun: false)
+                if !automatic { owner.loadWaveform(info, fromRun: false) }
+                if inspectOnly {
+                    owner.previewSignals = true
+                    bottomTab = .signals
+                    showBottomPanel = true
+                    return
+                }
                 let byID = Dictionary(info.variables.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                 let chosen = owner.signalOrder.filter { owner.selectedSignals.contains($0) }.compactMap { byID[$0] }
 
-                // Bring a background viewer forward immediately, even if the
-                // optional reload request eventually times out.
-                let activationRequested = activateWaveformViewer(url)
+                let activationRequested = !automatic && activateWaveformViewer(url)
                 let result = try await waveform.launch(vcd: url, saveFile: nil,
                                                        selection: Array(chosen.prefix(400)),
                                                        endTime: info.endTime, timescale: info.timescale)
                 guard operationID == owner.operationID else { return }
+                owner.viewerNotice = nil
                 let message: String
                 switch result {
                 case .running:
                     message = "GTKWave process started for \(url.lastPathComponent)."
                 case .handedOff:
                     message = "GTKWave launcher returned successfully for \(url.lastPathComponent)."
-                case .reloaded:
-                    message = "Reused GTKWave viewer for \(url.lastPathComponent); reload acknowledged."
+                case .alreadyOpen:
+                    message = "Reused the current GTKWave window for \(url.lastPathComponent)."
                 case .reusedNeedsManualReload:
-                    message = "Existing GTKWave viewer retained for \(url.lastPathComponent). Automatic reload was not acknowledged; use Reload Waveform in GTKWave. If the launcher handed off without tracking and the window is closed, restart VerilogIDE to reopen it."
+                    message = "Retained the existing viewer for \(url.lastPathComponent)."
+                    showViewerNotice(owner, message: Self.viewerRefreshHint)
                 case .launchInProgress:
                     message = "GTKWave launch already in progress for \(url.lastPathComponent)."
                 }
                 let focusRequested: Bool
                 switch result {
-                case .running, .handedOff, .reloaded, .reusedNeedsManualReload:
+                case .running, .handedOff, .alreadyOpen, .reusedNeedsManualReload:
                     // A request may be accepted while GTKWave is unhiding
                     // without actually receiving focus. Retry only if the IDE
                     // still has focus, never after a switch to a third app.
@@ -485,14 +514,19 @@ extension AppState {
                     ? "macOS activation requested for the GTKWave process."
                     : "The IDE could not confirm a focus request. GTKWave may already be visible."
                 owner.log(.sim, LogLine("\(message) \(focusMessage) Prepared \(min(400, chosen.count)) ordered signals. Check GTKWave for the displayed traces.", .info))
-                if case .reusedNeedsManualReload = result, let diagnostic = waveform.reloadDiagnostic(for: url) {
-                    owner.log(.sim, LogLine("GTKWave reload diagnostic: \(diagnostic)", .info))
-                }
-
             } catch {
+                guard operationID == owner.operationID else { return }
+                if inspectOnly {
+                    if activity === owner { showError("Cannot read waveform", error.localizedDescription) }
+                    return
+                }
+                if owner.lastVCD != nil {
+                    showViewerNotice(owner, message: error.localizedDescription)
+                    if automatic { return }
+                }
                 owner.log(.sim, LogLine(error.localizedDescription, .error))
                 guard activity === owner else { return }
-                bottomTab = .simulation
+                if owner.lastVCD == nil { bottomTab = .simulation }
                 showBottomPanel = true
                 showError("Could not open GTKWave", error.localizedDescription + "\n\nThe simulation output is preserved. Open the VCD manually in GTKWave or check the configured tool path.")
             }

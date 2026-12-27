@@ -179,5 +179,16 @@ extension TerminalRegression {
                             height: height, appearance: appearance)
             }
         }
+        app.runSimulation()
+        try wait("sample waveform produced for inspection") { !app.isBusy && app.lastVCD != nil }
+        try check("sample has 4 testbench selections plus DUT hierarchy", app.selectedSignals.count == 4 &&
+                  app.activity.signalVariables.count > 4)
+        app.bottomTab = .signals
+        app.activity.previewSignals = true
+        try capture("sample-trace", width: 1280, height: 820, appearance: .darkAqua)
+        app.activity.previewSignals = false
+        try capture("sample-signals", width: 960, height: 600, appearance: .aqua)
+        app.bottomTab = .simulation
+        try capture("sample-simulation", width: 960, height: 600, appearance: .darkAqua)
     }
 }

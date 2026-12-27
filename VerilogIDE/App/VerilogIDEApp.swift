@@ -4,12 +4,30 @@ import AppKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var appState: AppState?
+    private var terminating = false
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let appState else { return .terminateNow }
+        guard !terminating else { return .terminateLater }
+        if appState.isBusy {
+            let alert = NSAlert()
+            alert.messageText = "Stop the simulation and quit?"
+            alert.informativeText = "The current run will be stopped before VerilogIDE closes."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Stop and Quit")
+            guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+        }
         guard appState.confirmClosing(appState.tabs, title: "Quit VerilogIDE?") else { return .terminateCancel }
         guard appState.finishDocumentRecoveryForQuit() else { return .terminateCancel }
-        if appState.terminals.needsShutdown {
-            appState.terminals.shutdown { sender.reply(toApplicationShouldTerminate: true) }
+        appState.saveSession()
+        terminating = true
+        let task = appState.simulationTask
+        if appState.isBusy { appState.stopProcess() }
+        if task != nil || appState.terminals.needsShutdown {
+            Task { @MainActor in
+                await task?.value
+                appState.terminals.shutdown { sender.reply(toApplicationShouldTerminate: true) }
+            }
             return .terminateLater
         }
         appState.terminals.closeAll()
@@ -28,10 +46,13 @@ struct VerilogIDEApp: App {
     @StateObject private var app = AppState()
 
     var body: some Scene {
-        WindowGroup {
+        Window("VerilogIDE", id: "workspace") {
             ContentView().environmentObject(app).frame(minWidth: 960, minHeight: 600)
+                .background(WorkspaceCloseButton())
                 .onAppear { delegate.appState = app }
+                .onOpenURL { url in app.openWorkspaceItem(url) }
         }
+        .defaultSize(width: 1280, height: 820)
         .windowToolbarStyle(.unified)
         .commands {
             CommandGroup(replacing: .newItem) {
@@ -47,7 +68,7 @@ struct VerilogIDEApp: App {
                 Button("Open File…") { app.openFilePanel() }.keyboardShortcut("o")
                 Button("Open Folder…") { app.openFolderPanel() }.keyboardShortcut("o", modifiers: [.command, .shift])
                 Menu("Open Recent") {
-                    ForEach(app.recentProjects, id: \.self) { u in Button(u.lastPathComponent) { app.addRoot(u) } }
+                    ForEach(app.recentProjects, id: \.self) { u in Button(recentProjectLabel(u, among: app.recentProjects)) { app.addRoot(u) } }
                 }
             }
             CommandMenu("File Operations") {
@@ -92,15 +113,17 @@ struct VerilogIDEApp: App {
                 .disabled(app.fileOperationTarget == nil)
             }
             CommandGroup(replacing: .saveItem) {
-                Button("Save") { app.saveActive() }.keyboardShortcut("s")
+                Button("Save") { app.saveActive() }.keyboardShortcut("s").disabled(app.activeTab == nil)
                 Button("Save All") { app.saveAll() }.keyboardShortcut("s", modifiers: [.command, .shift])
-                Button("Save As…") { app.saveActiveAs() }
-                Button("Reload from Disk…") { app.reloadActiveFromDisk() }
+                Button("Save As…") { app.saveActiveAs() }.keyboardShortcut("s", modifiers: [.option, .command, .shift]).disabled(app.activeTab == nil)
+                Button("Reload from Disk…") { app.reloadActiveFromDisk() }.disabled(app.activeTab == nil)
                 Button("Close Tab / Terminal Pane") {
                     if app.terminals.hasFocusedSession { app.terminals.closeFocusedSession() }
-                    else { app.closeActive() }
+                    else if app.activeTab != nil { app.closeActive() }
+                    else { NSApp.terminate(nil) }
                 }.keyboardShortcut("w")
                 Button("Close Project") { if let r = app.activeProjectRoot { app.closeProject(r) } }
+                    .disabled(!app.roots.contains(where: { $0.path == app.activeProjectRoot?.path }))
             }
             CommandMenu("Build") {
                 Button("Run Simulation") { app.runSimulation() }.keyboardShortcut("r")
@@ -118,9 +141,11 @@ struct VerilogIDEApp: App {
                 Button("Toolchain Manager…") { app.sheet = .toolchain }
             }
             TerminalCommands(app: app, manager: app.terminals)
+            #if DEBUG
             CommandMenu("Diagnostics") {
                 Button("Editor Rendering Lab…") { EditorRenderingLab.show() }
             }
+            #endif
             CommandMenu("Go") {
                 Button("Go to Line…") { app.promptGoToLine() }.disabled(app.activeTab == nil)
                 Button("Command Palette…") { app.showPalette = true }.keyboardShortcut("p", modifiers: [.command, .shift])
@@ -169,4 +194,23 @@ private struct TerminalCommands: Commands {
             }.disabled(!manager.hasFocusedSession)
         }
     }
+}
+
+/// Closing the only workspace uses exactly the same confirmation as Quit.
+/// Intercept the traffic light before the window disappears, leaving SwiftUI's
+/// window delegate (resizing, restoration and toolbar handling) untouched.
+private struct WorkspaceCloseButton: NSViewRepresentable {
+    final class Host: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let close = window?.standardWindowButton(.closeButton) else { return }
+            close.target = self
+            close.action = #selector(requestQuit)
+        }
+
+        @objc private func requestQuit() { NSApp.terminate(nil) }
+    }
+
+    func makeNSView(context: Context) -> Host { Host() }
+    func updateNSView(_ view: Host, context: Context) {}
 }

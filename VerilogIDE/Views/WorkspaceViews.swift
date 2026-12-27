@@ -283,17 +283,6 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        .onChange(of: app.sidebarSelections) { _, selected in
-            guard selected.count == 1, let newSelection = selected.first else { return }
-            var isDirectory: ObjCBool = false
-            let exists = FileManager.default.fileExists(atPath: newSelection.path, isDirectory: &isDirectory)
-            guard exists else { return }
-            Task { @MainActor in
-                // Do not open a file from a superseded selection event.
-                guard app.sidebarSelections == selected else { return }
-                app.selectionChanged(newSelection)
-            }
-        }
     }
 
     private func projectSection(_ root: FileNode) -> some View {
@@ -602,6 +591,7 @@ struct EditorPane: View {
                 focusRequest: app.editorFocusRequest,
                 isHDL: ["v", "sv", "vh", "svh"].contains(tab.url.pathExtension.lowercased()),
                 wrapsLines: wrapsLines,
+                initialPosition: tab.initialPosition,
                 onCursor: { line, column in
                     if tab.cursorLine != line { tab.cursorLine = line }
                     if tab.cursorColumn != column { tab.cursorColumn = column }

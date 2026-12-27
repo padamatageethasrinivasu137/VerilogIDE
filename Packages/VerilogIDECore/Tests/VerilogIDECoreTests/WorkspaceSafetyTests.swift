@@ -94,4 +94,38 @@ final class WorkspaceSafetyTests: XCTestCase {
         let retained = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [[String: Any]]
         XCTAssertEqual(retained?.first?["vendor"] as? String, "keep")
     }
+
+    func testSearchUsesOpenEditsRespectsHDLWordsAndSkipsGeneratedAndLinkedData() throws {
+        let rtl = folder.appendingPathComponent("top.sv")
+        try Data("stale".utf8).write(to: rtl)
+        let external = folder.appendingPathComponent("link.sv")
+        try fm.createSymbolicLink(at: external, withDestinationURL: rtl)
+        let output = try DocumentSafety.ensureSubdirectory("simulation", in: folder)
+        try Data("READY".utf8).write(to: output.appendingPathComponent("debug.log"))
+        let files = [rtl: "assign ready_n = 0;\r\nREADY\rready\nready$1"]
+        let hits = ProjectSearch.find("ready", in: folder, buffers: files, wholeWord: true)
+        XCTAssertEqual(hits.hits.map(\.line), [2, 3])
+        XCTAssertEqual(hits.hits.map(\.text), ["READY", "ready"])
+        XCTAssertTrue(ProjectSearch.find("stale", in: folder, buffers: files).hits.isEmpty)
+        XCTAssertEqual(ProjectSearch.find("READY", in: folder, buffers: files, caseSensitive: true).hits.map(\.line), [2])
+        XCTAssertTrue(ProjectSearch.find("ready", in: folder, buffers: files, limit: 2).truncated)
+    }
+
+    func testMissingToolsAndExplicitOverrides() throws {
+        let locator = ToolLocator()
+        XCTAssertEqual(Tool.simulationTools, [.iverilog, .vvp, .gtkwave, .brew])
+        locator.setOverride("/usr/bin/true", for: .iverilog)
+        locator.setOverride(folder.appendingPathComponent("missing-runtime").path, for: .vvp)
+        XCTAssertEqual(locator.locate(.iverilog), "/usr/bin/true")
+        XCTAssertNil(locator.locate(.vvp))
+        XCTAssertThrowsError(try SimulationManager(locator: locator).plan(index: SourceIndex(root: folder), projectRoot: folder, options: .init())) { error in
+            XCTAssertTrue(error.localizedDescription.contains("vvp"))
+            XCTAssertTrue(error.localizedDescription.contains("Settings"))
+        }
+        locator.setOverride("relative/tool", for: .iverilog)
+        locator.resetCache()
+        XCTAssertNil(locator.locate(.iverilog))
+        locator.setOverride(nil, for: .iverilog)
+        XCTAssertNil(locator.override(for: .iverilog))
+    }
 }

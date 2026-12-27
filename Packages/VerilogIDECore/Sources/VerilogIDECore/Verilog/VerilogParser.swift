@@ -258,9 +258,11 @@ public struct SourceIndex: Sendable {
         guard let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey],
                                                       options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return idx }
         for case let url as URL in en {
+            if Task.isCancelled { return idx }
             let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
             if isDir { if skip.contains(url.lastPathComponent) { en.skipDescendants() }; continue }
-            guard hdlExtensions.contains(url.pathExtension.lowercased()), let text = readTextFile(url) else { continue }
+            guard hdlExtensions.contains(url.pathExtension.lowercased()),
+                  let text = try? DocumentSafety.read(url).text else { continue }
             let std = url.standardizedFileURL
             idx.files[std] = VerilogParser.parse(text: text, url: std)
         }
@@ -278,6 +280,7 @@ public struct SourceIndex: Sendable {
         for key in modules.keys { modules[key]?.sort { $0.file.path < $1.file.path } }
         let names = Array(modules.keys)
         for (url, f) in files {
+            if Task.isCancelled { return }
             var updated = f
             for i in updated.modules.indices {
                 let body = updated.modules[i].body

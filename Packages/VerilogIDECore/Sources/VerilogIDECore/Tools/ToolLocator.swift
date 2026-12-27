@@ -89,7 +89,7 @@ public final class ToolLocator: @unchecked Sendable {
 
     public func setOverride(_ path: String?, for tool: Tool) {
         lock.lock(); defer { lock.unlock() }
-        if let p = path?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty { overrides[tool] = p }
+        if let p = path?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty { overrides[tool] = (p as NSString).expandingTildeInPath }
         else { overrides.removeValue(forKey: tool) }
     }
     public func override(for tool: Tool) -> String? { lock.lock(); defer { lock.unlock() }; return overrides[tool] }
@@ -140,9 +140,8 @@ public final class ToolLocator: @unchecked Sendable {
     public func searchDirectories() -> [String] {
         var dirs = Self.fixedDirs + shellPath()
         dirs += (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
-        dirs += Self.vivadoBinDirs()
         var seen = Set<String>()
-        return dirs.filter { !$0.isEmpty && seen.insert($0).inserted }
+        return dirs.filter { $0.hasPrefix("/") && seen.insert($0).inserted }
     }
 
     private static func isUsable(_ path: String) -> Bool {
@@ -153,8 +152,18 @@ public final class ToolLocator: @unchecked Sendable {
     }
 
     public func locate(_ tool: Tool) -> String? {
-        if let o = override(for: tool) { return Self.isUsable(o) ? o : nil }
-        for d in searchDirectories() {
+        if let o = override(for: tool) {
+            guard o.hasPrefix("/"), tool == .gtkwave || !o.hasSuffix(".app") else { return nil }
+            return Self.isUsable(o) ? o : nil
+        }
+        // Probe the standard locations first. Most simulation requests never
+        // need to launch a login shell, let alone enumerate legacy toolchains.
+        for directory in Self.fixedDirs {
+            let candidate = directory + "/" + tool.rawValue
+            if Self.isUsable(candidate) { return candidate }
+        }
+        let extra = tool == .vivado ? Self.vivadoBinDirs() : []
+        for d in searchDirectories() + extra {
             let c = d + "/" + tool.rawValue
             if Self.isUsable(c) { return c }
         }
@@ -189,7 +198,7 @@ public final class ToolLocator: @unchecked Sendable {
         return ToolInfo(tool: tool, path: path, version: version, status: status(for: tool))
     }
 
-    public func allInfo(tools: [Tool] = Tool.allCases) async -> [ToolInfo] {
+    public func allInfo(tools: [Tool] = Tool.simulationTools) async -> [ToolInfo] {
         var out: [ToolInfo] = []
         for t in tools { out.append(await info(for: t)) }
         return out

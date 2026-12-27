@@ -100,6 +100,14 @@ extension TerminalRegression {
     }
 
     private static func verifyViewer(_ app: AppState, wave: URL) throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 100),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.title = "VerilogIDE viewer focus test"
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        // Keep a workspace visible before handing off focus, just as the
+        // production app does when GTKWave becomes the frontmost app.
+        try activateHost(window)
         let files = ["wave.ide.gtkw", "wave.ide.gtkwaverc"].map { wave.deletingLastPathComponent().appendingPathComponent($0) }
         let sentinel = Data("owner configuration".utf8)
         for file in files { try sentinel.write(to: file, options: .withoutOverwriting) }
@@ -129,16 +137,15 @@ extension TerminalRegression {
         let replacement = try wave.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
         try check("fresh waveform at same URL", app.lastVCD?.url == wave && !app.waveformIsPrevious &&
                   previous != nil && replacement != nil && previous?.isEqual(replacement) == false)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 100),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.title = "VerilogIDE viewer focus test"
-        window.isReleasedWhenClosed = false
-        defer { window.close() }
         viewer.hide()
         try wait("test viewer hidden") { viewer.isHidden && !viewer.isActive }
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate()
-        try wait("IDE key window before reuse") { window.isKeyWindow && NSApp.isActive && !viewer.isActive }
+        try activateHost(window)
+        do {
+            try wait("IDE key window before reuse") { window.isKeyWindow && NSApp.isActive && !viewer.isActive }
+        } catch {
+            print("Viewer hidden: \(viewer.isHidden), probe active: \(NSApp.isActive), key: \(window.isKeyWindow), frontmost: \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
+            throw error
+        }
         app.openWaveform(vcdURL: wave)
         do {
             try wait("GTKWave active after reuse") {

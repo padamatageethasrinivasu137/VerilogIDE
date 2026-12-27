@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 import UniformTypeIdentifiers
 import Darwin
 import Dispatch
@@ -45,23 +46,13 @@ final class AppState: ObservableObject {
     // Run state
     @Published var isBusy = false
     @Published var busyLabel = ""
-    @Published var statusText = "Ready" {
-        didSet { statusFailed = false }
-    }
-    @Published private(set) var statusFailed = false
-
-    func reportFailure(_ message: String) {
-        statusText = message
-        statusFailed = true
-    }
-    @Published var diagnostics: [Diagnostic] = []
-    @Published var logs: [LogChannel: [LogLine]] = [:]
-    @Published var lastVCD: VCDInfo?
-    @Published var waveformIsPrevious = false
+    @Published private(set) var activity = ProjectActivity(root: nil)
+    private var activities: [String: ProjectActivity] = [:]
+    private var activitySubscription: AnyCancellable?
+    var runningActivity: ProjectActivity?
     @Published var isOpeningWaveform = false
-    @Published var selectedSignals: Set<String> = []
-    @Published var signalOrder: [String] = []
-    @Published var diagnosticHighlight: JumpRequest?
+    var indexingTask: Task<SourceIndex, Never>?
+    var simulationTask: Task<Void, Never>?
     // FPGA
     @Published var fpgaConfig: FPGAProjectConfig?
     @Published var resources: [ResourceEntry] = []
@@ -69,11 +60,18 @@ final class AppState: ObservableObject {
     @Published var drcLines: [String] = []
     @Published var detected: [DetectedDevice] = []
     @Published var usbDevices: [USBDevice] = []
-    @Published var history: [BuildRecord] = []
     @Published var pinDB: PinDatabase?
     @Published var toolInfos: [ToolInfo] = []
+    @Published private(set) var refreshingTools = false
+    private var toolRefreshID = UUID()
     @Published var searchResults: [SearchHit] = []
     private var projectSearchGeneration = UUID()
+    private var searchTask: Task<ProjectSearch.Result, Never>?
+    @Published var projectQuery = ""
+    @Published var matchCase = false
+    @Published var matchIdentifier = false
+    @Published private(set) var searchSummary = ""
+    @Published private(set) var searching = false
 
     let terminals = TerminalManager()
     let simulation = SimulationManager()
@@ -84,6 +82,7 @@ final class AppState: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private var directorySources: [URL: any DispatchSourceProtocol] = [:]
     private var pendingTreeRefresh: DispatchWorkItem?
+    private var invalidatedWatchers = Set<URL>()
     private let recoveryStore: DocumentRecoveryStore?
     private static var defaultRecovery: DocumentRecoveryStore? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first.map {
@@ -101,12 +100,20 @@ final class AppState: ObservableObject {
                                                   "waveformDir": "simulation", "editorFontSize": 13.0, "theme": "system"])
         applyToolSettings(); applyTheme()
         recentProjects = (UserDefaults.standard.stringArray(forKey: "recentProjects") ?? []).map { URL(fileURLWithPath: $0) }
-        let saved = (UserDefaults.standard.stringArray(forKey: "workspaces") ?? []).map { URL(fileURLWithPath: $0) }
-        for u in saved where FileManager.default.fileExists(atPath: u.path) { roots.append(u) }   // restore previous workspace
-        refreshTrees(); refreshProject()
+        if UserDefaults.standard.flag("workspace.reopenFolders", true) {
+            for path in UserDefaults.standard.stringArray(forKey: "workspaces") ?? [] {
+                let url = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+                var directory: ObjCBool = false
+                if FileManager.default.fileExists(atPath: url.path, isDirectory: &directory), directory.boolValue,
+                   !roots.contains(where: { $0.path == url.path }) { roots.append(url) }
+            }
+        }
+        refreshTrees()
+        refreshProject()
         do {
             availableRecoveryCount = try recoveryStore?.identifiers().count ?? 0
         } catch { recoveryWarning = error.localizedDescription }
+        if availableRecoveryCount == 0, !roots.isEmpty { restoreSession() }
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.flushDocumentRecovery() }
         })
@@ -121,10 +128,16 @@ final class AppState: ObservableObject {
     // MARK: Derived
     var activeTab: EditorTab? { tabs.first { $0.id == activeTabID } }
     var activeProjectRoot: URL? {
-        let ref = (activeTab?.url ?? selection)?.standardizedFileURL.path
-        if let ref, let r = roots.first(where: { ref == $0.standardizedFileURL.path || ref.hasPrefix($0.standardizedFileURL.path + "/") }) { return r }
-        return roots.first ?? activeTab?.url.deletingLastPathComponent()
+        guard let ref = activeTab?.url ?? selection else { return roots.first }
+        if let root = closestWorkspaceRoot(to: ref) { return root }
+        return activeTab?.url.deletingLastPathComponent() ?? roots.first
     }
+
+    func closestWorkspaceRoot(to file: URL) -> URL? {
+        roots.filter { DocumentSafety.contains($0, file) }
+            .max { $0.pathComponents.count < $1.pathComponents.count }
+    }
+
     /// Resolve the HDL project containing the active source. A workspace may contain
     /// several independent examples (for example Samples/*); simulation must index
     /// only the nearest actual project, not every Verilog file in the workspace.
@@ -163,7 +176,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    var windowTitle: String { activeProjectRoot?.lastPathComponent ?? "Verilog IDE" }
+    var windowTitle: String { "VerilogIDE" }
     var dirtyCount: Int { tabs.filter { $0.isDirty }.count }
     var errorCount: Int { diagnostics.filter { $0.severity == .error }.count }
     var fileOperationTarget: URL? { selection ?? activeTab?.url }
@@ -179,17 +192,23 @@ final class AppState: ObservableObject {
     func applyToolSettings() {
         for t in Tool.simulationTools { locator.setOverride(UserDefaults.standard.string(forKey: "path.\(t.rawValue)"), for: t) }
     }
-    func refreshTools() { Task { applyToolSettings(); locator.resetCache(); toolInfos = await locator.allInfo(tools: Tool.simulationTools) } }
-    func detectTools() {
+    func refreshTools() {
+        let request = UUID()
+        toolRefreshID = request
+        refreshingTools = true
+        applyToolSettings()
+        locator.resetCache()
         Task {
-            locator.resetCache()
-            for t in Tool.simulationTools {
-                UserDefaults.standard.removeObject(forKey: "path.\(t.rawValue)"); locator.setOverride(nil, for: t)
-                if let p = locator.locate(t) { UserDefaults.standard.set(p, forKey: "path.\(t.rawValue)") }
-            }
-            applyToolSettings()
-            toolInfos = await locator.allInfo(tools: Tool.simulationTools)
+            let result = await locator.allInfo()
+            guard request == toolRefreshID else { return }
+            toolInfos = result
+            refreshingTools = false
         }
+    }
+
+    func detectTools() {
+        // Explicit choices always win. A refresh must not erase an override.
+        refreshTools()
     }
 
     // MARK: Workspace
@@ -252,7 +271,7 @@ final class AppState: ObservableObject {
     private func synchronizeDirectoryWatchers() {
         var directories = Set<URL>()
         func collect(_ node: FileNode) {
-            guard node.isDirectory else { return }
+            guard node.isDirectory, node.children != nil else { return }
             let url = node.url.standardizedFileURL
             directories.insert(url)
             for child in node.children ?? [] { collect(child) }
@@ -263,26 +282,34 @@ final class AppState: ObservableObject {
         // still perform independent byte-baseline checks.
         for tab in tabs {
             let directory = tab.url.deletingLastPathComponent().standardizedFileURL
-            if roots.contains(where: { DocumentSafety.contains($0, directory) }) {
-                directories.insert(directory)
-            }
+            directories.insert(directory)
+            // Directory events alone miss writes to an existing inode.
+            if !tab.missingOnDisk { directories.insert(tab.url.standardizedFileURL) }
         }
 
-        let obsoleteURLs = directorySources.keys.filter { !directories.contains($0) }
+        let obsoleteURLs = directorySources.keys.filter { !directories.contains($0) || invalidatedWatchers.contains($0) }
+        invalidatedWatchers.removeAll()
         for url in obsoleteURLs {
             directorySources.removeValue(forKey: url)?.cancel()
         }
 
         for url in directories where directorySources[url] == nil {
-            let descriptor = open(url.path, O_EVTONLY)
+            let descriptor = open(url.path, O_EVTONLY | O_NOFOLLOW | O_CLOEXEC)
             guard descriptor >= 0 else { continue }
             let source = DispatchSource.makeFileSystemObjectSource(
                 fileDescriptor: descriptor,
-                eventMask: [.write, .delete, .rename, .attrib, .extend, .link],
+                eventMask: [.write, .delete, .rename, .attrib, .extend, .link, .revoke],
                 queue: .main
             )
             source.setEventHandler { [weak self] in
-                MainActor.assumeIsolated { self?.scheduleTreeRefresh() }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if let source = self.directorySources[url] as? DispatchSourceFileSystemObject,
+                       !source.data.intersection([.delete, .rename, .revoke]).isEmpty {
+                        self.invalidatedWatchers.insert(url)
+                    }
+                    self.scheduleTreeRefresh()
+                }
             }
             source.setCancelHandler { Darwin.close(descriptor) }
             directorySources[url] = source
@@ -309,32 +336,54 @@ final class AppState: ObservableObject {
         resources = []
         timing = nil
         drcLines = []
-        history = activeSimulationProjectRoot.map { BuildHistory.simulationRecords($0) } ?? []
+        let root = activeSimulationProjectRoot
+        let key = root?.resolvingSymlinksInPath().standardizedFileURL.path ?? ""
+        let next = activities[key] ?? ProjectActivity(root: root)
+        activities[key] = next
+        if activity !== next {
+            activity = next
+            activitySubscription = next.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+            if let wave = next.lastVCD, !FileManager.default.fileExists(atPath: wave.url.path) {
+                next.clearWaveform()
+            }
+        }
+        // Keep inactive results bounded, including when browsing many samples
+        // inside one parent folder. History remains available on disk.
+        if activities.count > 12,
+           let old = activities.first(where: { $0.value !== next && $0.value !== runningActivity }) {
+            activities.removeValue(forKey: old.key)
+        }
     }
 
     private func persistRoots() { UserDefaults.standard.set(roots.map { $0.path }, forKey: "workspaces") }
 
     func addRoot(_ url: URL) {
-        let u = url.standardizedFileURL
-        if !roots.contains(u) { roots.append(u) }
-        recentProjects.removeAll { $0 == u }; recentProjects.insert(u, at: 0); recentProjects = Array(recentProjects.prefix(10))
+        let u = url.resolvingSymlinksInPath().standardizedFileURL
+        var isDir: ObjCBool = false
+        guard u.isFileURL, FileManager.default.fileExists(atPath: u.path, isDirectory: &isDir), isDir.boolValue else {
+            showError("Folder unavailable", "Check the folder location and permissions.\n\n" + url.path)
+            return
+        }
+        if !roots.contains(where: { $0.path == u.path }) { roots.append(u) }
+        recentProjects.removeAll { $0.resolvingSymlinksInPath().path == u.path }; recentProjects.insert(u, at: 0); recentProjects = Array(recentProjects.prefix(10))
         UserDefaults.standard.set(recentProjects.map { $0.path }, forKey: "recentProjects")
         persistRoots(); refreshTrees(); refreshProject()
     }
 
     func closeProject(_ root: URL) {
-        let rootPath = root.standardizedFileURL.path
-        let tabsToClose = tabs.filter { $0.url.standardizedFileURL.path.hasPrefix(rootPath + "/") }
+        let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path
+        guard roots.contains(where: { $0.resolvingSymlinksInPath().standardizedFileURL.path == rootPath }) else { return }
+        let tabsToClose = tabs.filter { closestWorkspaceRoot(to: $0.url)?.resolvingSymlinksInPath().standardizedFileURL.path == rootPath }
         guard confirmClosing(tabsToClose, title: "Close project?") else { return }
         for tab in tabsToClose { close(tab, force: true) }
-        if let selectedPath = selection?.standardizedFileURL.path,
+        if let selectedPath = selection?.resolvingSymlinksInPath().standardizedFileURL.path,
            selectedPath == rootPath || selectedPath.hasPrefix(rootPath + "/") {
             selection = nil
         }
-        roots.removeAll { $0.standardizedFileURL == root.standardizedFileURL }
+        roots.removeAll { $0.resolvingSymlinksInPath().standardizedFileURL.path == rootPath }
         expandedDirectories = Set(expandedDirectories.filter { url in
             let path = url.standardizedFileURL.path
-            return path != rootPath && !path.hasPrefix(rootPath + "/")
+            return (path != rootPath && !path.hasPrefix(rootPath + "/")) || closestWorkspaceRoot(to: url) != nil
         })
         persistRoots()
         refreshTrees()
@@ -346,6 +395,16 @@ final class AppState: ObservableObject {
         p.prompt = "Open Folder"; p.message = "Choose a project folder (existing structures are kept as they are)."
         if p.runModal() == .OK { p.urls.forEach(addRoot) }
     }
+    func openWorkspaceItem(_ url: URL) {
+        guard url.isFileURL else { return }
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+            addRoot(url)
+        } else {
+            openFile(url)
+        }
+    }
+
     func openFilePanel() {
         let p = NSOpenPanel(); p.canChooseFiles = true; p.canChooseDirectories = false; p.allowsMultipleSelection = true
         p.allowedContentTypes = []
@@ -353,7 +412,7 @@ final class AppState: ObservableObject {
     }
 
     // MARK: Document recovery
-    private func observeRecovery(_ tab: EditorTab) {
+    func observeRecovery(_ tab: EditorTab) {
         tab.onTextChanged = { [weak self, weak tab] in
             guard let self, let tab else { return }
             self.scheduleDocumentRecovery(tab)
@@ -488,7 +547,10 @@ final class AppState: ObservableObject {
         // editor focus. Explicit navigation to a location still targets it.
         let focusEditor = focusEditor && (line != nil || !terminals.hasFocusedSession)
         let u = url.standardizedFileURL
-        if let t = tabs.first(where: { $0.url.standardizedFileURL == u }) { activate(t, focusEditor: focusEditor) }
+        let physical = u.resolvingSymlinksInPath().standardizedFileURL
+        if let t = tabs.first(where: { $0.url.standardizedFileURL == u || $0.physicalURL.path == physical.path }) {
+            activate(t, focusEditor: focusEditor)
+        }
         else {
             do {
                 let document = try DocumentSafety.read(u)
@@ -497,17 +559,32 @@ final class AppState: ObservableObject {
                 tabs.append(t); activate(t, focusEditor: focusEditor)
             } catch { showError("Cannot open file", error.localizedDescription); return }
         }
-        if let line { jump = JumpRequest(url: u, line: line) }
+        if let line, let current = activeTab { jump = JumpRequest(url: current.url, line: line) }
         synchronizeDirectoryWatchers()
     }
 
     func activate(_ t: EditorTab, focusEditor: Bool = true) {
-        let before = activeProjectRoot
         // A single click previews the file but keeps the explorer's responder.
         // Explicit editor tab activation and diagnostic navigation request focus.
         editorFocusRequest = focusEditor ? UUID() : nil
         activeTabID = t.id
-        if activeProjectRoot != before { refreshProject() }
+        if focusEditor && UserDefaults.standard.flag("workspace.revealActiveFile", true) {
+            revealInExplorer(t)
+        }
+        if activity.root?.resolvingSymlinksInPath().path != activeSimulationProjectRoot?.resolvingSymlinksInPath().path {
+            refreshProject()
+        }
+    }
+
+    func revealInExplorer(_ tab: EditorTab) {
+        guard closestWorkspaceRoot(to: tab.url) != nil else { return }
+        if !rootNodes.contains(where: { node in
+            node.visibleRows(expandedDirectories: expandedDirectories).contains { $0.node.url.path == tab.url.path }
+        }) {
+            refreshTrees(selecting: tab.url)
+        } else {
+            setSidebarSelections([tab.url])
+        }
     }
 
     @discardableResult
@@ -518,6 +595,9 @@ final class AppState: ObservableObject {
             return false
         }
         do {
+            guard t.url.resolvingSymlinksInPath().standardizedFileURL.path == t.physicalURL.path else {
+                throw DocumentSafety.Failure.changedOnDisk
+            }
             try DocumentSafety.save(data, to: t.url, expected: t.savedData)
             markSaved(t, data: data)
             return true
@@ -530,6 +610,7 @@ final class AppState: ObservableObject {
 
     private func markSaved(_ t: EditorTab, data: Data) {
         t.savedText = t.text; t.savedData = data; t.updateDirty()
+        t.physicalURL = t.url.resolvingSymlinksInPath().standardizedFileURL
         t.missingOnDisk = false; t.externalConflict = false
         t.diskDate = (try? FileManager.default.attributesOfItem(atPath: t.url.path))?[.modificationDate] as? Date
         removeDocumentRecovery(t)
@@ -551,7 +632,10 @@ final class AppState: ObservableObject {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             // Save As is a recovery operation: never overwrite an existing item.
+            guard !tabs.contains(where: { $0 !== t && $0.physicalURL.path == url.resolvingSymlinksInPath().path })
+                else { throw DocumentSafety.Failure.changedOnDisk }
             let data = Data(t.text.utf8)
+            guard data.count <= 16 * 1024 * 1024 else { throw DocumentSafety.Failure.tooLarge }
             try data.write(to: url, options: .withoutOverwriting)
             t.url = url.standardizedFileURL; t.encoding = .utf8
             markSaved(t, data: data)
@@ -603,7 +687,15 @@ final class AppState: ObservableObject {
         removeDocumentRecovery(t)
         t.onTextChanged = nil
         tabs.remove(at: i)
-        if activeTabID == t.id { activeTabID = tabs.isEmpty ? nil : tabs[min(i, tabs.count - 1)].id }
+        if activeTabID == t.id {
+            if tabs.isEmpty {
+                activeTabID = nil
+                if selection?.path == t.url.path { setSidebarSelections([]) }
+            } else {
+                activate(tabs[min(i, tabs.count - 1)], focusEditor: !terminals.hasFocusedSession)
+            }
+        }
+        synchronizeDirectoryWatchers()
         refreshProject()
     }
     func closeActive() { if let t = activeTab { close(t) } }
@@ -614,15 +706,16 @@ final class AppState: ObservableObject {
                 t.missingOnDisk = true; t.externalConflict = t.isDirty
                 continue
             }
-            t.missingOnDisk = false
-            guard let document = try? DocumentSafety.read(t.url) else { t.externalConflict = true; continue }
+            if t.missingOnDisk { t.missingOnDisk = false }
+            guard t.url.resolvingSymlinksInPath().standardizedFileURL.path == t.physicalURL.path,
+                  let document = try? DocumentSafety.read(t.url) else { t.externalConflict = true; continue }
             if document.data != t.savedData {
                 if t.isDirty { t.externalConflict = true }
                 else {
                     t.encoding = document.encoding; t.savedText = document.text
                     t.text = document.text; markSaved(t, data: document.data)
                 }
-            } else { t.externalConflict = false }
+            } else if t.externalConflict { t.externalConflict = false }
         }
     }
 
@@ -637,7 +730,10 @@ final class AppState: ObservableObject {
         sidebarSelections = next
         selectionRevision &+= 1
         let primary = selection.flatMap { next.contains($0) ? $0 : nil } ?? next.sorted { $0.path < $1.path }.first
-        if selection != primary { selection = primary }
+        if selection != primary {
+            selection = primary
+            if activeTab == nil { refreshProject() }
+        }
     }
 
     func requestSidebarSelection(_ proposed: Set<URL>) {
@@ -654,7 +750,9 @@ final class AppState: ObservableObject {
             }) else { return }
             let visible = Set(self.rootNodes.flatMap { $0.visibleRows(expandedDirectories: self.expandedDirectories).map(\.node.url.path) })
             guard next.allSatisfy({ visible.contains($0.path) }) else { return }
+            guard self.sidebarSelections != next else { return }
             self.setSidebarSelections(next)
+            if next.count == 1, let url = next.first { self.selectionChanged(url) }
         }
     }
 
@@ -923,7 +1021,7 @@ final class AppState: ObservableObject {
                 : "These files match local run records for this project."
             prompt.informativeText = "\(preview.root.path)\n\nReview all \(preview.candidates.count) items below. \(scope) Cleaning permanently removes only these items. Custom scripts, unrecognized files, open documents and source folders are preserved. Close any external process using these files first."
             prompt.addButton(withTitle: "Cancel")
-            prompt.addButton(withTitle: "Clean \(preview.candidates.count) Items")
+            prompt.addButton(withTitle: preview.candidates.count == 1 ? "Clean 1 Item" : "Clean \(preview.candidates.count) Items")
             let list = NSTextView.scrollableTextView()
             list.frame = NSRect(x: 0, y: 0, width: 560, height: 200)
             list.hasVerticalScroller = true
@@ -947,10 +1045,7 @@ final class AppState: ObservableObject {
             let result = SimulationCleanup.execute(preview, protecting: tabs.map(\.url))
             if let last = lastVCD?.url.resolvingSymlinksInPath().standardizedFileURL.path,
                result.removed.contains(where: { preview.root.appendingPathComponent($0).path == last }) {
-                lastVCD = nil
-                waveformIsPrevious = false
-                selectedSignals.removeAll()
-                signalOrder.removeAll()
+                activity.clearWaveform()
             }
             statusText = "Cleaned \(result.removed.count) item(s); skipped \(result.skipped.count)"
             if !reviewLegacy { statusText += " • Other files: Build → Review Legacy Simulation Files…" }
@@ -971,17 +1066,17 @@ final class AppState: ObservableObject {
         var ids = ordered.map(\.id)
         ids.move(fromOffsets: source, toOffset: destination)
         signalOrder = ids
-        UserDefaults.standard.set(ids, forKey: "verilogIDE.signalOrder")
+        activity.persistSignalOrder()
     }
 
     func clearHistory() {
         guard !isBusy, let root = activeSimulationProjectRoot else { return }
         alert = AppAlert(title: "Clear simulation history?", message: "Only simulation records for this project will be removed.", actions: [
             AlertAction(title: "Clear History", role: .destructive) {
-                guard !self.isBusy else { return }
+                guard !self.isBusy, self.activeSimulationProjectRoot == root else { return }
                 do {
                     try BuildHistory.clearSimulations(root)
-                    self.history = self.activeSimulationProjectRoot.map { BuildHistory.simulationRecords($0) } ?? []
+                    self.history = BuildHistory.simulationRecords(root)
                 } catch { self.showError("Could not clear simulation history", error.localizedDescription) }
             },
             AlertAction(title: "Cancel", role: .cancel)
@@ -1075,6 +1170,7 @@ final class AppState: ObservableObject {
             let next = remapPath(tab.url, from: source, to: destination)
             guard next.path != tab.url.standardizedFileURL.path else { continue }
             tab.url = next
+            tab.physicalURL = next.resolvingSymlinksInPath().standardizedFileURL
             tab.diskDate = (try? FileManager.default.attributesOfItem(atPath: tab.url.path))?[.modificationDate] as? Date
             tab.missingOnDisk = false
             if tab.isDirty { persistDocumentRecovery(tab) }
@@ -1238,7 +1334,7 @@ final class AppState: ObservableObject {
                 }
             }
             let dirtyNow = tabs.filter { tab in tab.isDirty && targets.contains { DocumentSafety.contains($0, tab.url) } }
-            guard dirtyNow.allSatisfy({ dirtyBuffers[$0.id] == $0.text }) else {
+            guard dirtyNow.allSatisfy({ dirtyBuffers[$0.id]?.utf8.elementsEqual($0.text.utf8) == true }) else {
                 showError("Documents changed", "Unsaved edits changed after confirmation. Review the files and confirm again."); return
             }
         } catch { showError("Delete canceled", "A selected item changed. Select it again. " + error.localizedDescription); return }
@@ -1297,8 +1393,12 @@ final class AppState: ObservableObject {
 
     // MARK: Search
     func invalidateProjectSearch() {
+        searchTask?.cancel()
+        searchTask = nil
         projectSearchGeneration = UUID()
         searchResults = []
+        searching = false
+        searchSummary = ""
     }
 
     func promptGoToLine() {
@@ -1315,25 +1415,23 @@ final class AppState: ObservableObject {
 
     func searchProject(_ q: String) {
         invalidateProjectSearch()
-        guard !q.isEmpty, let root = activeProjectRoot else { searchResults = []; return }
+        guard !q.isEmpty, let root = activeProjectRoot else { return }
         let generation = projectSearchGeneration
+        let buffers = tabs.reduce(into: [URL: String]()) { $0[$1.url] = $1.text }
+        let sensitive = matchCase, whole = matchIdentifier
+        searching = true
+        let task = Task.detached(priority: .userInitiated) {
+            ProjectSearch.find(q, in: root, buffers: buffers, caseSensitive: sensitive, wholeWord: whole)
+        }
+        searchTask = task
         Task {
-            let hits: [SearchHit] = await Task.detached {
-                var out: [SearchHit] = []
-                guard let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey], options: [.skipsHiddenFiles]) else { return out }
-                while let u = en.nextObject() as? URL {
-                    let v = try? u.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
-                    if v?.isDirectory == true { if ["build", "node_modules", ".build"].contains(u.lastPathComponent) { en.skipDescendants() }; continue }
-                    guard (v?.fileSize ?? 0) < 2_000_000, let text = readTextFile(u) else { continue }
-                    for (i, l) in text.components(separatedBy: "\n").enumerated() where l.localizedCaseInsensitiveContains(q) {
-                        out.append(SearchHit(url: u, line: i + 1, text: l.trimmingCharacters(in: .whitespaces)))
-                        if out.count >= 500 { return out }
-                    }
-                }
-                return out
-            }.value
+            let result = await task.value
             guard projectSearchGeneration == generation, activeProjectRoot == root else { return }
-            searchResults = hits
+            searching = false
+            searchTask = nil
+            searchResults = result.hits
+            searchSummary = "\(result.hits.count) matching lines" + (result.truncated ? " · limited results" : "")
+                + (result.skipped > 0 ? " · skipped \(result.skipped) unreadable or large files" : "")
         }
     }
 

@@ -25,6 +25,19 @@ struct TerminalRegression {
         try check(name, condition())
     }
 
+    static func activateHost(_ window: NSWindow) throws {
+        window.makeKeyAndOrderFront(nil)
+        if !NSApp.isActive {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            configuration.createsNewApplicationInstance = false
+            NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
+                if let error { print("Host activation failed: \(error.localizedDescription)") }
+            }
+        }
+        try wait("foreground verification window") { window.isKeyWindow && NSApp.isActive }
+    }
+
     static func cleanupAvailability(_ app: AppState, root: URL) throws {
         let roots = app.roots
         let busy = app.isBusy
@@ -49,8 +62,9 @@ struct TerminalRegression {
     }
 
     static func main() {
+        guard CommandLine.arguments.count > 1 else { exit(2) }
         _ = NSApplication.shared
-        NSApp.setActivationPolicy(.accessory)
+        NSApp.setActivationPolicy(CommandLine.arguments.contains("--editor-only") ? .accessory : .regular)
         NSApp.finishLaunching()
         UserDefaults.standard.setVolatileDomain(["workspaces": [String](), "recentProjects": [String](),
                                                  "autoLaunchGTKWave": false, "autoSaveBeforeRun": true],
@@ -59,19 +73,30 @@ struct TerminalRegression {
         let manager = app.terminals
         do {
             let root = URL(fileURLWithPath: CommandLine.arguments[1])
+            if CommandLine.arguments.contains("--workspace-only") {
+                try workspace()
+                print("VerilogIDE regression complete")
+                return
+            }
             try cleanupAvailability(app, root: root)
             try editorQuotes()
             try workspaceStatus(app, scratch: root)
+            if !CommandLine.arguments.contains("--editor-only") {
+                try exercise(manager, root: root)
+                try emulator(root)
+                try panes(app, root: root)
+                try workspace()
+            }
+            try projectSwitching(scratch: root)
+            try legacySelection(scratch: root)
+            try documentLifecycle(scratch: root)
             if CommandLine.arguments.contains("--editor-only") {
                 if ProcessInfo.processInfo.environment["CAPTURE_SAMPLE"] == "1" {
                     try captureSample(app, scratch: root)
                 }
                 return
             }
-            try exercise(manager, root: root)
-            try emulator(root)
-            try panes(app, root: root)
-            try workspace()
+            print("VerilogIDE regression complete")
         } catch {
             print("FAIL  \(error)")
             for group in manager.groups {
@@ -212,9 +237,7 @@ struct TerminalRegression {
         window.title = "VerilogIDE terminal verification"
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: Host(manager: manager))
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
-        window.makeKey()
+        try activateHost(window)
         defer { window.close() }
         try wait("side-by-side shells") {
             first.hasChild && other.hasChild && first.view.frame.width < 780 && first.view.frame.height > 300
@@ -229,10 +252,38 @@ struct TerminalRegression {
         try wait("stacked shells preserve existing views") {
             third.hasChild && first.view.frame.width > 700 && first.view.frame.height < 200 && first.view.window === window
         }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        do {
+            try wait("terminal host is the key window") { window.isKeyWindow && NSApp.isActive }
+        } catch {
+            print("Probe active: \(NSApp.isActive) key: \(window.isKeyWindow) visible: \(window.isVisible) screen count: \(NSScreen.screens.count) frontmost: \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
+            throw error
+        }
         window.makeFirstResponder(first.view)
         window.update()
         try wait("native first responder routing") { manager.focusedSessionID == first.id }
-        try wait("key window terminal routing") { manager.responder === first }
+        // A pending AppKit key-window transition may finish on the next turn
+        // after the split layout. Establish the real foreground precondition.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        if !window.isKeyWindow {
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
+        }
+        do {
+            try wait("key window terminal routing") { window.isKeyWindow && manager.responder === first }
+        } catch {
+            print("Key: \(window.isKeyWindow) focused: \(manager.focusedSessionID == first.id) first responder: \(window.firstResponder === first.view) sheet: \(window.attachedSheet != nil)")
+            throw error
+        }
+        let auxiliary = NSWindow(contentRect: NSRect(x: 80, y: 100, width: 260, height: 120),
+                                 styleMask: [.titled], backing: .buffered, defer: false)
+        auxiliary.isReleasedWhenClosed = false
+        auxiliary.makeKeyAndOrderFront(nil)
+        try wait("inactive terminal does not receive shortcuts") { auxiliary.isKeyWindow && manager.responder == nil }
+        auxiliary.close()
+        window.makeKeyAndOrderFront(nil)
+        try wait("return to terminal after auxiliary window") { window.isKeyWindow && manager.responder === first }
         let source = second.appendingPathComponent("preview.sv")
         try Data("module preview; endmodule".utf8).write(to: source)
         app.openFile(source)

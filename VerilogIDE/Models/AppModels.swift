@@ -27,7 +27,7 @@ enum LogChannel: String { case sim, output, synthesis, implementation, bitstream
 
 struct JumpRequest: Equatable { let url: URL; let line: Int; let token = UUID() }
 
-struct SearchHit: Identifiable { let id = UUID(); let url: URL; let line: Int; let text: String }
+typealias SearchHit = ProjectSearch.Hit
 
 struct PromptRequest: Identifiable {
     let id = UUID()
@@ -66,21 +66,24 @@ final class EditorTab: ObservableObject, Identifiable {
     var onTextChanged: (() -> Void)?
     @Published var isDirty = false
     @Published var missingOnDisk = false
+    var initialPosition: (line: Int, column: Int)?
     @Published var cursorLine = 1
     @Published var cursorColumn = 1
     var savedText: String
     var savedData: Data
+    var physicalURL: URL
     @Published var externalConflict = false
     var encoding: String.Encoding
     var diskDate: Date?
     init(url: URL, text: String, encoding: String.Encoding, data: Data? = nil, id: UUID = UUID()) {
         self.id = id
+        self.physicalURL = url.resolvingSymlinksInPath().standardizedFileURL
         self.url = url; self.savedText = text; self.text = text; self.encoding = encoding
         self.savedData = data ?? text.data(using: encoding) ?? Data()
         diskDate = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }
     func updateDirty() {
-        let d = text.utf8.count != savedText.utf8.count || text != savedText
+        let d = !text.utf8.elementsEqual(savedText.utf8)
         if d != isDirty { isDirty = d }
     }
     var title: String { url.lastPathComponent }

@@ -7,8 +7,7 @@ import VerilogIDECore
 // MARK: Logging
 extension AppState {
     func log(_ ch: LogChannel, _ line: LogLine) {
-        logs[ch, default: []].append(line)
-        if logs[ch]!.count > 6000 { logs[ch]!.removeFirst(1000) }
+        activity.log(ch, line)
     }
     func clearLog(_ ch: LogChannel) { logs[ch] = [] }
 
@@ -19,10 +18,7 @@ extension AppState {
         case .problems: diagnostics.removeAll()
         case .simulation: clearLog(.sim)
         case .output: clearLog(.output)
-        case .signals:
-            selectedSignals = []
-            lastVCD = nil
-            signalOrder = []
+        case .signals: activity.clearWaveform()
         case .synthesis:
             clearLog(.synthesis)
             resources.removeAll { $0.stage == .synthesis }
@@ -35,7 +31,7 @@ extension AppState {
             detected = []
             usbDevices = []
         case .history: clearHistory()
-        case .search: searchResults = []
+        case .search: invalidateProjectSearch()
         }
     }
 
@@ -54,18 +50,22 @@ extension AppState {
         }
     }
 
-    func recordHistory(_ stage: String, started: Date, success: Bool, summary: String, root explicitRoot: URL? = nil) {
+    func recordHistory(_ stage: String, started: Date, success: Bool, summary: String, root explicitRoot: URL? = nil, owner: ProjectActivity? = nil) {
+        let owner = owner ?? activity
         guard let root = explicitRoot ?? activeProjectRoot else { return }
         if !BuildHistory.append(BuildRecord(stage: stage, started: started, duration: Date().timeIntervalSince(started), success: success, summary: summary), to: root) {
-            log(.sim, LogLine("History was not saved. Check the project permissions and .fpga/history.json. Existing history was preserved.", .error))
+            owner.log(.sim, LogLine("History was not saved. Check the project permissions and .fpga/history.json. Existing history was preserved.", .error))
         }
-        history = activeSimulationProjectRoot.map { BuildHistory.simulationRecords($0) } ?? []
+        owner.history = BuildHistory.simulationRecords(root)
     }
 
     func stopProcess() {
+        guard isBusy else { return }
         cancelRequested = true
-        simulation.stop(); fpgaHandle?.terminate()
-        statusText = "Stopping…"
+        indexingTask?.cancel()
+        simulation.stop()
+        fpgaHandle?.terminate()
+        (runningActivity ?? activity).statusText = "Stopping…"
     }
 }
 
@@ -88,48 +88,89 @@ extension AppState {
             return
         }
 
-        simulation.beginPreparation()
+        let preferences = SimulationPreferences.load(for: root)
         let settings: SimulationOptions
-        do { settings = try SimulationPreferences.load(for: root).options() }
+        do { settings = try preferences.options() }
         catch { showError("Invalid simulation settings", error.localizedDescription); return }
         let autoSave = UserDefaults.standard.flag("autoSaveBeforeRun", true)
         let autoLaunch = UserDefaults.standard.flag("autoLaunchGTKWave", true)
-        waveformIsPrevious = lastVCD != nil
+        if activity.root?.resolvingSymlinksInPath().path != root.resolvingSymlinksInPath().path { refreshProject() }
+        let owner = activity
+        owner.waveformIsPrevious = owner.lastVCD != nil
+        let unsaved = tabs.filter { $0.isDirty && DocumentSafety.contains(root, $0.url) }
+        if autoSave {
+            guard saveAll() else { owner.reportFailure("Simulation canceled — save failed"); return }
+        }
+        guard FileManager.default.fileExists(atPath: activeFile.path) else {
+            owner.reportFailure("Simulation canceled — file missing")
+            showError("Source file missing", "Use Save As to recover the active document before running.")
+            return
+        }
+
+        simulation.beginPreparation()
+        runningActivity = owner
         isBusy = true
         busyLabel = "Simulating"
         cancelRequested = false
-        statusText = "Preparing simulation…"
+        owner.statusText = "Preparing simulation…"
+        owner.runSummary = nil
+        owner.runSucceeded = nil
+        owner.diagnosticHighlight = nil
+        owner.diagnostics = []
+        owner.logs[.sim] = []
+        owner.operationID = UUID()
+        if !autoSave && !unsaved.isEmpty {
+            owner.log(.sim, LogLine("Running saved files. Unsaved edits in \(unsaved.map(\.title).joined(separator: ", ")) are excluded.", .info))
+        }
 
-        Task {
-            defer { isBusy = false }
-
-            guard !cancelRequested else { statusText = "Stopped."; return }
-            if autoSave {
-                guard saveAll() else { reportFailure("Simulation canceled — save failed"); return }
-            } else if dirtyCount > 0 {
-                log(.sim, LogLine("Unsaved editor changes are NOT part of this simulation.", .info))
+        simulationTask = Task {
+            defer {
+                isBusy = false
+                indexingTask = nil
+                runningActivity = nil
+                simulationTask = nil
+                refreshTrees()
             }
+            guard !cancelRequested else { owner.statusText = "Stopped."; return }
+            let worker = Task.detached(priority: .userInitiated) { SourceIndex.build(root: root) }
+            indexingTask = worker
+            let index = await worker.value
+            indexingTask = nil
+            guard !cancelRequested else { owner.statusText = "Stopped."; return }
 
-            let index = await Task.detached { SourceIndex.build(root: root) }.value
-            guard !cancelRequested else { statusText = "Stopped."; return }
-            guard let parsed = index.files[activeFile] else {
-                statusText = "Ready"
-                showError("Active source could not be indexed", "The active file could not be read as part of this project.")
+            // A continuation sheet can only resume the exact editor that
+            // requested it. Automatic simulations may finish in the background.
+            @MainActor func present(_ sheet: AppSheet) {
+                guard activity === owner, activeTab?.url.standardizedFileURL == activeFile, self.sheet == nil else {
+                    owner.statusText = "Run again to finish choosing a testbench"
+                    owner.log(.sim, LogLine("Run needs a choice in \(activeFile.lastPathComponent). Return to that file and run again.", .info))
+                    return
+                }
+                self.sheet = sheet
+            }
+            @MainActor func fail(_ title: String, _ message: String) {
+                owner.reportFailure(title)
+                owner.log(.sim, LogLine(message, .error))
+                if activity === owner { showError(title, message) }
+            }
+            guard let parsed = index.files[activeFile] ?? index.files.first(where: {
+                $0.key.resolvingSymlinksInPath().path == activeFile.resolvingSymlinksInPath().path
+            })?.value else {
+                fail("Active source could not be indexed", "The active file could not be read as part of this project.")
                 return
             }
 
             let allTestbenches = TestbenchDetector.candidates(in: index)
-            clearLog(.sim)
-            log(.sim, LogLine("Indexed \(index.files.count) HDL files and \(allTestbenches.count) testbench candidate(s) in \(root.path)", .info))
+            owner.log(.sim, LogLine("Indexed \(index.files.count) HDL files and \(allTestbenches.count) testbench candidate(s) in \(root.path)", .info))
             if allTestbenches.isEmpty && (settings.testbenchModule ?? "").isEmpty {
-                statusText = "No testbench detected"
-                bottomTab = .simulation; showBottomPanel = true
-                log(.sim, LogLine("No testbench was detected in the indexed project. Open the enclosing project folder if your testbench lives elsewhere.", .error))
-                sheet = .noTestbench
+                owner.statusText = "No testbench detected"
+                if activity === owner { bottomTab = .simulation; showBottomPanel = true }
+                owner.log(.sim, LogLine("No testbench was detected in the indexed project. Open the enclosing project folder if your testbench lives elsewhere.", .error))
+                present(.noTestbench)
                 return
             }
             let activeTestbenches = allTestbenches.filter {
-                $0.module.file.standardizedFileURL == activeFile
+                $0.module.file.standardizedFileURL == parsed.url.standardizedFileURL
             }
 
             var selectedTB: VerilogModule
@@ -137,8 +178,8 @@ extension AppState {
 
             if let top = settings.testbenchModule, !top.isEmpty, choice == nil || choice == top {
                 guard let matches = index.modules[top], matches.count == 1, let explicit = matches.first else {
-                    statusText = "Check simulation settings"
-                    showError("Configured top is missing or ambiguous", "Choose a unique top module in Settings → Simulation.")
+                    owner.statusText = "Check simulation settings"
+                    fail("Configured top is missing or ambiguous", "Choose a unique top module in Settings → Simulation.")
                     return
                 }
                 selectedTB = explicit
@@ -150,16 +191,16 @@ extension AppState {
                         $0.module.name == choice &&
                         (testbenchFile == nil || $0.module.file.standardizedFileURL == testbenchFile!.standardizedFileURL)
                     }) else {
-                        statusText = "Ready"
-                        showError("Testbench not found in active file", "The selected testbench is not declared in \(activeFile.lastPathComponent).")
+                        owner.statusText = "Ready"
+                        fail("Testbench not found in active file", "The selected testbench is not declared in \(activeFile.lastPathComponent).")
                         return
                     }
                     selectedTB = candidate.module
                 } else if activeTestbenches.count == 1 {
                     selectedTB = activeTestbenches[0].module
                 } else {
-                    statusText = "Ready"
-                    sheet = .testbenchChooser(activeTestbenches)
+                    owner.statusText = "Ready"
+                    present(.testbenchChooser(activeTestbenches))
                     return
                 }
 
@@ -181,19 +222,20 @@ extension AppState {
                               $0.0 == designSource.module.name &&
                               $0.1.file.standardizedFileURL == designSource.module.file.standardizedFileURL
                           }) else {
-                        statusText = "Ready"
-                        showError("Invalid design selection", "The selected source does not belong to the active testbench's instantiated modules.")
+                        owner.statusText = "Ready"
+                        fail("Invalid design selection", "The selected source does not belong to the active testbench's instantiated modules.")
                         return
                     }
                     selectedDUT = match.1
                 } else if definitions.count == 1 {
                     selectedDUT = definitions[0].1
-                } else if definitions.count > 1 {
-                    let choices = definitions.map {
+                } else if let duplicates = Dictionary(grouping: definitions, by: { $0.0 })
+                    .filter({ $0.value.count > 1 }).sorted(by: { $0.key < $1.key }).first {
+                    let choices = duplicates.value.map {
                         DesignSourceCandidate(testbench: selectedTB, module: $0.1)
                     }
-                    statusText = "Ready"
-                    sheet = .designSourceChooser(choices)
+                    owner.statusText = "Ready"
+                    present(.designSourceChooser(choices))
                     return
                 } else {
                     selectedDUT = nil
@@ -209,8 +251,8 @@ extension AppState {
                 let designNames = Set(activeDesignModules.map(\.name))
 
                 guard !designNames.isEmpty else {
-                    statusText = "Ready"
-                    showError("No design module in active file", "The active file contains no design module suitable for testbench matching.")
+                    owner.statusText = "Ready"
+                    fail("No design module in active file", "The active file contains no design module suitable for testbench matching.")
                     return
                 }
 
@@ -227,22 +269,22 @@ extension AppState {
                         $0.module.name == choice &&
                         (testbenchFile == nil || $0.module.file.standardizedFileURL == testbenchFile!.standardizedFileURL)
                     }) else {
-                        statusText = "Ready"
-                        showError("Testbench selection unavailable", "The selected testbench could not be resolved in the current project. Reopen the chooser.")
+                        owner.statusText = "Ready"
+                        fail("Testbench selection unavailable", "The selected testbench could not be resolved in the current project. Reopen the chooser.")
                         return
                     }
                     chosenCandidate = found
                 } else if matching.count == 1 {
                     chosenCandidate = matching[0]
                 } else if matching.count > 1 {
-                    statusText = "Ready"
-                    sheet = .testbenchChooser(matching)
+                    owner.statusText = "Ready"
+                    present(.testbenchChooser(matching))
                     return
                 } else {
-                    statusText = "Choose a testbench"
-                    bottomTab = .simulation; showBottomPanel = true
-                    log(.sim, LogLine("No automatic match for \(activeFile.lastPathComponent). Choose a testbench explicitly; it may target another design.", .info))
-                    sheet = .testbenchChooser(selectable)
+                    owner.statusText = "Choose a testbench"
+                    if activity === owner { bottomTab = .simulation; showBottomPanel = true }
+                    owner.log(.sim, LogLine("No automatic match for \(activeFile.lastPathComponent). Choose a testbench explicitly; it may target another design.", .info))
+                    present(.testbenchChooser(selectable))
                     return
                 }
                 selectedTB = chosenCandidate.module
@@ -270,67 +312,68 @@ extension AppState {
 
             do {
                 let plan = try simulation.plan(index: simulationIndex, projectRoot: root, options: opts)
-                await executeSimulation(plan, autoLaunch: autoLaunch)
+                await executeSimulation(plan, owner: owner, autoLaunch: autoLaunch, retain: preferences.retainRecentBuilds == true)
             } catch let e as SimulationError {
-                statusText = "Ready"
+                owner.statusText = "Ready"
                 switch e {
-                case .noTestbench: sheet = .noTestbench
-                case .multipleTestbenches(let c): sheet = .testbenchChooser(c)
+                case .noTestbench: present(.noTestbench)
+                case .multipleTestbenches(let c): present(.testbenchChooser(c))
                 case .waveformDumpMissing(let n):
                     let selectedDesign = selectedDUT.map { DesignSourceCandidate(testbench: selectedTB, module: $0) }
-                    sheet = .dumpMissing(n, selectedTB.file, selectedDesign)
-                default: showError("Cannot run simulation", e.localizedDescription)
+                    present(.dumpMissing(n, selectedTB.file, selectedDesign))
+                default: fail("Cannot run simulation", e.localizedDescription)
                 }
             } catch {
-                showError("Cannot run simulation", error.localizedDescription)
+                fail("Cannot run simulation", error.localizedDescription)
             }
         }
     }
 
-    func executeSimulation(_ plan: SimulationPlan, autoLaunch: Bool) async {
+    func executeSimulation(_ plan: SimulationPlan, owner: ProjectActivity, autoLaunch: Bool, retain: Bool) async {
         let started = Date()
-        clearLog(.sim)
-        diagnostics.removeAll { $0.source == "iverilog" }
-        bottomTab = .simulation; showBottomPanel = true
-        statusText = "Simulating \(plan.testbench.name)…"
-        let outcome = await simulation.execute(plan) { [weak self] line in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.log(.sim, line) } }
+        let operationID = owner.operationID
+        if activity === owner {
+            bottomTab = .simulation
+            showBottomPanel = true
         }
-        diagnostics += outcome.diagnostics
+        owner.statusText = "Simulating \(plan.testbench.name)…"
+        let outcome = await simulation.execute(plan) { [weak owner] line in
+            DispatchQueue.main.async {
+                guard let owner, owner.operationID == operationID else { return }
+                owner.log(.sim, line)
+            }
+        }
+        var seen = Set<String>()
+        owner.diagnostics = outcome.diagnostics.filter { seen.insert($0.id).inserted }
+        owner.runSummary = outcome.summary
+        owner.runSucceeded = outcome.success
         recordHistory("Simulation", started: started, success: outcome.success,
-                      summary: "\(plan.testbench.name): \(outcome.summary)", root: plan.projectRoot)
+                      summary: "\(plan.testbench.name): \(outcome.summary)", root: plan.projectRoot, owner: owner)
         if !outcome.success {
-            if cancelRequested { statusText = outcome.summary }
-            else { reportFailure(outcome.summary) }
-            if outcome.diagnostics.contains(where: { $0.severity == .error }) { bottomTab = .problems }
+            if outcome.cancelled { owner.statusText = outcome.summary }
+            else { owner.reportFailure(outcome.summary) }
+            if activity === owner, outcome.diagnostics.contains(where: { $0.severity == .error }) { bottomTab = .problems }
             return
         }
-        if SimulationPreferences.load(for: plan.projectRoot).retainRecentBuilds == true {
+        if retain {
             do {
                 let open = tabs.map(\.url)
                 let preview = try SimulationCleanup.verifiedPreview(root: plan.projectRoot, protecting: open, keepingRecentBuilds: 10)
                 let result = SimulationCleanup.execute(preview, protecting: open)
                 if !result.removed.isEmpty || !result.skipped.isEmpty {
-                    log(.sim, LogLine("Build retention removed \(result.removed.count) items and skipped \(result.skipped.count).", .info))
-                    for path in result.removed { log(.sim, LogLine("Removed old build item: \(path)", .info)) }
-                    for path in result.skipped { log(.sim, LogLine("Preserved changed or inaccessible item: \(path)", .info)) }
-                    refreshTrees()
+                    owner.log(.sim, LogLine("Build retention removed \(result.removed.count) items and skipped \(result.skipped.count).", .info))
+                    for path in result.removed { owner.log(.sim, LogLine("Removed old build item: \(path)", .info)) }
+                    for path in result.skipped { owner.log(.sim, LogLine("Preserved changed or inaccessible item: \(path)", .info)) }
                 }
-            } catch { log(.sim, LogLine("Build retention skipped: \(error.localizedDescription)", .info)) }
+            } catch { owner.log(.sim, LogLine("Build retention skipped: \(error.localizedDescription)", .info)) }
         }
-        if outcome.failureMarkers > 0 { log(.sim, LogLine("Output contains \(outcome.failureMarkers) line(s) mentioning error/fail/assertion. Review the log.", .info)) }
+        if outcome.failureMarkers > 0 { owner.log(.sim, LogLine("Output contains \(outcome.failureMarkers) possible failure message(s). Review the log.", .info)) }
         if let info = outcome.vcd {
-            lastVCD = info
-            waveformIsPrevious = false
-            let defaultsOrder = info.orderedVariables.map { $0.id }
-            let savedOrder = UserDefaults.standard.stringArray(forKey: "verilogIDE.signalOrder") ?? []
-            signalOrder = savedOrder.filter { defaultsOrder.contains($0) } + defaultsOrder.filter { !savedOrder.contains($0) }
-            selectedSignals = Set(defaultsOrder)
-            statusText = "Simulation finished — waveform ready"
-            if autoLaunch { openWaveform(vcdURL: info.url) }
-        } else { statusText = outcome.vcdProblem ?? "Simulation finished (no waveform requested)" }
+            owner.loadWaveform(info, fromRun: true)
+            owner.statusText = "Simulation finished — waveform ready"
+            if autoLaunch && activity === owner && !cancelRequested { openWaveform(vcdURL: info.url) }
+        } else { owner.statusText = outcome.vcdProblem ?? "Simulation finished (no waveform requested)" }
     }
-
 
     /// Native cooperative activation, independent of optional GTKWave Tcl support.
     /// Prefer the exact managed process; a detached launcher can be resolved by
@@ -374,10 +417,12 @@ extension AppState {
 
     func openWaveform(vcdURL: URL? = nil) {
         guard !isOpeningWaveform else { return }
+        let owner = activity
+        let operationID = owner.operationID
         isOpeningWaveform = true
         Task {
             defer { isOpeningWaveform = false }
-            var url = vcdURL ?? lastVCD?.url
+            var url = vcdURL ?? owner.lastVCD?.url
 
             if url == nil {
                 let panel = NSOpenPanel()
@@ -396,35 +441,11 @@ extension AppState {
             }
 
             do {
-                let info = try WaveformManager.inspect(url)
-
-                if lastVCD?.url != url {
-                    lastVCD = info
-                    waveformIsPrevious = false
-
-                    let defaultsOrder = info.orderedVariables.map { $0.id }
-                    let savedOrder = UserDefaults.standard.stringArray(
-                        forKey: "verilogIDE.signalOrder"
-                    ) ?? []
-
-                    signalOrder =
-                        savedOrder.filter { defaultsOrder.contains($0) }
-                        + defaultsOrder.filter { !savedOrder.contains($0) }
-
-                    selectedSignals = Set(defaultsOrder)
-                }
-
+                let info = try await Task.detached { try WaveformManager.inspect(url) }.value
+                guard owner.operationID == operationID, activity === owner else { return }
+                owner.loadWaveform(info, fromRun: false)
                 let byID = Dictionary(info.variables.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-
-                let ordered =
-                    signalOrder.compactMap { byID[$0] }
-                    + info.orderedVariables.filter {
-                        !signalOrder.contains($0.id)
-                    }
-
-                let chosen = ordered.filter {
-                    selectedSignals.contains($0.id)
-                }
+                let chosen = owner.signalOrder.filter { owner.selectedSignals.contains($0) }.compactMap { byID[$0] }
 
                 // Bring a background viewer forward immediately, even if the
                 // optional reload request eventually times out.
@@ -432,6 +453,7 @@ extension AppState {
                 let result = try await waveform.launch(vcd: url, saveFile: nil,
                                                        selection: Array(chosen.prefix(400)),
                                                        endTime: info.endTime, timescale: info.timescale)
+                guard operationID == owner.operationID else { return }
                 let message: String
                 switch result {
                 case .running:
@@ -451,7 +473,7 @@ extension AppState {
                     // A request may be accepted while GTKWave is unhiding
                     // without actually receiving focus. Retry only if the IDE
                     // still has focus, never after a switch to a third app.
-                    if NSApp.isActive {
+                    if NSApp.isActive && activity === owner {
                         focusRequested = activateWaveformViewer(url) || activationRequested
                     } else {
                         focusRequested = activationRequested
@@ -462,13 +484,14 @@ extension AppState {
                 let focusMessage = focusRequested
                     ? "macOS activation requested for the GTKWave process."
                     : "The IDE could not confirm a focus request. GTKWave may already be visible."
-                log(.sim, LogLine("\(message) \(focusMessage) Prepared \(min(400, chosen.count)) ordered signals. Check GTKWave for the displayed traces.", .info))
+                owner.log(.sim, LogLine("\(message) \(focusMessage) Prepared \(min(400, chosen.count)) ordered signals. Check GTKWave for the displayed traces.", .info))
                 if case .reusedNeedsManualReload = result, let diagnostic = waveform.reloadDiagnostic(for: url) {
-                    log(.sim, LogLine("GTKWave reload diagnostic: \(diagnostic)", .info))
+                    owner.log(.sim, LogLine("GTKWave reload diagnostic: \(diagnostic)", .info))
                 }
 
             } catch {
-                log(.sim, LogLine(error.localizedDescription, .error))
+                owner.log(.sim, LogLine(error.localizedDescription, .error))
+                guard activity === owner else { return }
                 bottomTab = .simulation
                 showBottomPanel = true
                 showError("Could not open GTKWave", error.localizedDescription + "\n\nThe simulation output is preserved. Open the VCD manually in GTKWave or check the configured tool path.")

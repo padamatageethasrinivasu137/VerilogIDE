@@ -151,6 +151,7 @@ struct CodeEditor: NSViewRepresentable {
     var focusRequest: UUID? = nil
     var isHDL = true
     var wrapsLines = true
+    var initialPosition: (line: Int, column: Int)?
     var onCursor: ((Int, Int) -> Void)? = nil
     var projectSymbols: (() -> [HDLModuleDefinition])? = nil
     var onDefinition: ((String) -> Void)? = nil
@@ -229,6 +230,12 @@ struct CodeEditor: NSViewRepresentable {
         tv.textContainer?.widthTracksTextView = true
         configureWrapping(tv, scroll: scroll)
         let map = EditorLineMap(text)
+        if let position = initialPosition {
+            let range = map.range(forLine: position.line)
+            let delta = min(range.length, max(1, position.column) - 1)
+            tv.setSelectedRange(NSRange(location: range.location + delta, length: 0))
+            tv.scrollRangeToVisible(tv.selectedRange())
+        }
         let gutter = EditorLineGutter(scroll: scroll, editor: tv, sharedLineMap: map)
         let host = EditorGutterHost(scroll: scroll, gutter: gutter)
         context.coordinator.scroll = scroll
@@ -267,7 +274,7 @@ struct CodeEditor: NSViewRepresentable {
             context.coordinator.publishCursor(tv)
         }
 
-        if tv.string != text {
+        if !tv.string.utf8.elementsEqual(text.utf8) {
             let previous = tv.selectedRange()
             tv.string = text
             let limit = (text as NSString).length

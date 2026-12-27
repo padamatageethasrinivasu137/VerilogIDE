@@ -7,7 +7,7 @@ struct SheetRouter: View {
     let sheet: AppSheet
     var body: some View {
         switch sheet {
-        case .newSimProject: NewProjectSheet(fpga: false)
+        case .newSimProject: NewProjectSheet()
         case .newFPGAProject, .fpgaSettings, .pinPlanner, .programConfirm:
             SheetFrame(title: "Workflow unavailable", subtitle: "This release supports RTL simulation only.") {
                 Button("Done") { app.sheet = nil }.keyboardShortcut(.defaultAction)
@@ -50,50 +50,91 @@ struct PromptSheet: View {
 
 struct NewProjectSheet: View {
     @EnvironmentObject var app: AppState
-    let fpga: Bool
     @State private var name = "my_project"
-    @State private var dir = URL(fileURLWithPath: UserDefaults.standard.str("defaultProjectDir", NSHomeDirectory() + "/Documents"))
-    @State private var part = "xc7a35tcpg236-1"
-    @State private var top = "top"
-    @State private var language = "Verilog"
-    @State private var backend = "vivado-remote"
-    @State private var programmer = "openfpgaloader"
-    var partInfo: XilinxPart? { XilinxPart.parse(part) }
+    @State private var dir = ProjectLocation.defaultURL
+    @AppStorage("project.systemVerilog") private var systemVerilog = false
+    @State private var error: String?
+    @FocusState private var naming: Bool
+
+    private var projectName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var valid: Bool { DocumentSafety.validName(projectName) }
+    private var identifier: String { ProjectTemplates.identifier(projectName) }
+
     var body: some View {
-        SheetFrame(title: fpga ? "New FPGA Project" : "New Project",
-                   subtitle: fpga ? "Any AMD/Xilinx part works. The part number is validated by Vivado; nothing is assumed about your board." : "Creates src/, testbench/, simulation/ and a README.") {
+        SheetFrame(title: "New Project", subtitle: "Start with an AND gate and a testbench that checks all four input combinations.") {
             Form {
-                TextField("Project name", text: $name)
-                HStack { Text("Location"); Spacer(); Text(dir.path).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
-                    Button("Choose…") { let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true; if p.runModal() == .OK, let u = p.url { dir = u } } }
-                if fpga {
-                    Picker("Language", selection: $language) { Text("Verilog").tag("Verilog"); Text("SystemVerilog").tag("SystemVerilog") }
-                    Text("Manufacturer: AMD / Xilinx").foregroundStyle(.secondary)
-                    TextField("Part number", text: $part).help("Example: xc7a35tcpg236-1, xc7z020clg400-1, xcku040-ffva1156-2-e")
-                    Text(partInfo == nil ? "Not a recognizable Xilinx part number." : (partInfo!.isLegacyISE ? "Legacy (ISE-era) family: not supported by Vivado." : "Family: \(partInfo!.familyName ?? "unrecognized prefix — Vivado will validate")"))
-                        .font(.caption).foregroundStyle(partInfo == nil || partInfo!.isLegacyISE ? .red : .secondary)
-                    TextField("Top-level module", text: $top)
-                    Picker("Synthesis backend", selection: $backend) {
-                        ForEach(BackendRegistry.all, id: \.id) { Text($0.displayName).tag($0.id) }
+                TextField("Project name", text: $name).focused($naming)
+                    .textFieldStyle(.roundedBorder)
+                Picker("Language", selection: $systemVerilog) {
+                    Text("Verilog").tag(false)
+                    Text("SystemVerilog").tag(true)
+                }.pickerStyle(.segmented)
+                HStack {
+                    Text("Location")
+                    Spacer()
+                    Text(ProjectLocation.label(dir)).lineLimit(1).truncationMode(.middle)
+                        .foregroundStyle(.secondary).help(dir.path)
+                    Button("Choose…") {
+                        if let folder = ProjectLocation.choose(startingAt: dir) { dir = folder }
                     }
-                    Picker("Programming backend", selection: $programmer) { Text("openFPGALoader").tag("openfpgaloader"); Text("Vivado Hardware Manager (remote)").tag("vivado-hw") }
                 }
             }
-            HStack { Spacer(); Button("Cancel") { app.sheet = nil }.keyboardShortcut(.cancelAction)
-                Button("Create", action: create).keyboardShortcut(.defaultAction).disabled(name.isEmpty || (fpga && (partInfo == nil || top.isEmpty))) }
+            let ext = systemVerilog ? "sv" : "v"
+            if valid {
+                VStack(alignment: .leading, spacing: 5) {
+                    Label("src/\(identifier).\(ext)", systemImage: "memorychip")
+                    Label("testbench/\(identifier)_tb.\(ext)", systemImage: "checkmark.seal")
+                    Label("simulation", systemImage: "waveform")
+                }
+                .font(.system(.callout, design: .monospaced))
+                .lineLimit(1).truncationMode(.middle)
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+            } else {
+                Text("Choose a single folder name without path separators.").foregroundStyle(.secondary)
+            }
+            if let error { Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled) }
+            HStack {
+                Spacer()
+                Button("Cancel") { app.sheet = nil }.keyboardShortcut(.cancelAction)
+                Button("Create", action: create).keyboardShortcut(.defaultAction).disabled(!valid)
+            }
         }
+        .frame(width: 540)
+        .onAppear { naming = true }
+        .onChange(of: name) { _, _ in error = nil }
+        .onChange(of: dir) { _, _ in error = nil }
     }
-    func create() {
+    private func create() {
         do {
-            let root: URL
-            if fpga {
-                var c = FPGAProjectConfig(name: name, part: part.lowercased(), top: ProjectTemplates.identifier(top))
-                c.language = language; c.backendID = backend; c.programmerID = programmer
-                root = try ProjectTemplates.createFPGAProject(config: c, in: dir)
-            } else { root = try ProjectTemplates.createSimulationProject(name: name, in: dir) }
-            app.sheet = nil; app.addRoot(root)
-            if let f = (try? FileManager.default.contentsOfDirectory(at: root.appendingPathComponent("src"), includingPropertiesForKeys: nil))?.first(where: { $0.pathExtension == "v" || $0.pathExtension == "sv" }) { app.openFile(f) }
-        } catch { app.showError("Could not create project", error.localizedDescription) }
+            let root = try ProjectTemplates.createSimulationProject(name: projectName, in: dir, systemVerilog: systemVerilog)
+            let source = root.appendingPathComponent("src/\(identifier).\(systemVerilog ? "sv" : "v")")
+            app.sheet = nil
+            app.addRoot(root)
+            app.expandedDirectories.insert(root.appendingPathComponent("testbench", isDirectory: true))
+            app.refreshTrees(selecting: source)
+            app.openFile(source)
+        } catch { self.error = error.localizedDescription }
+    }
+}
+
+enum ProjectLocation {
+    static var defaultURL: URL {
+        let path = UserDefaults.standard.str("defaultProjectDir").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !path.isEmpty { return URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true) }
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first ?? FileManager.default.homeDirectoryForCurrentUser
+    }
+
+    static func label(_ folder: URL) -> String { (folder.path as NSString).abbreviatingWithTildeInPath }
+
+    @MainActor static func choose(startingAt folder: URL) -> URL? {
+        let panel = NSOpenPanel()
+        panel.directoryURL = folder
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Choose"
+        return panel.runModal() == .OK ? panel.url : nil
     }
 }
 
@@ -182,6 +223,7 @@ struct NoTestbenchSheet: View {
     }
 }
 
+#if VERILOGIDE_LEGACY_FPGA
 struct ProgramConfirmSheet: View {
     @EnvironmentObject var app: AppState
     @State private var flash = false
@@ -312,6 +354,8 @@ struct PinPlannerSheet: View {
         }
     }
 }
+
+#endif
 
 struct ToolchainSheet: View {
     @EnvironmentObject var app: AppState

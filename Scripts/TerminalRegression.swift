@@ -55,7 +55,7 @@ struct TerminalRegression {
         UserDefaults.standard.setVolatileDomain(["workspaces": [String](), "recentProjects": [String](),
                                                  "autoLaunchGTKWave": false, "autoSaveBeforeRun": true],
                                                 forName: UserDefaults.argumentDomain)
-        let app = AppState()
+        let app = AppState(recoveryDirectory: URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("Recovery"))
         let manager = app.terminals
         do {
             let root = URL(fileURLWithPath: CommandLine.arguments[1])

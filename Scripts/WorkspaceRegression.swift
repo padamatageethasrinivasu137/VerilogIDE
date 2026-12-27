@@ -8,7 +8,7 @@ extension TerminalRegression {
         let root = fm.temporaryDirectory.appendingPathComponent("Workspace \(UUID())", isDirectory: true).standardizedFileURL
         try fm.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: root) }
-        let app = AppState()
+        let app = AppState(recoveryDirectory: URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("Recovery"))
         app.roots = [root]
         let file = root.appendingPathComponent("tb/top_tb.sv")
         let original = Data(#"module top_tb; reg a; initial begin $dumpfile("wave.vcd"); $dumpvars(0,top_tb); a=0; #1 a=1; #2 $finish; end endmodule"#.utf8)

@@ -14,40 +14,92 @@ public struct BuildRecord: Codable, Identifiable, Sendable {
 
 public enum BuildHistory {
     static func url(_ root: URL) -> URL { root.appendingPathComponent(".fpga/history.json") }
-    public static func load(_ root: URL) -> [BuildRecord] {
-        guard let d = try? Data(contentsOf: url(root)) else { return [] }
-        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
-        return (try? dec.decode([BuildRecord].self, from: d)) ?? []
+    // Old projects also keep non-simulation data here. Never replace malformed
+    // history, follow linked metadata or age out another workflow's records.
+    private static func read(_ root: URL) throws -> (records: [BuildRecord], bytes: Data?) {
+        let file = url(root)
+        let fm = FileManager.default
+        do {
+            let directory = try fm.attributesOfItem(atPath: file.deletingLastPathComponent().path)
+            guard directory[.type] as? FileAttributeType == .typeDirectory else { throw DocumentSafety.Failure.symbolicLink }
+            let attrs = try fm.attributesOfItem(atPath: file.path)
+            guard attrs[.type] as? FileAttributeType == .typeRegular,
+                  (attrs[.referenceCount] as? NSNumber)?.intValue == 1 else { throw DocumentSafety.Failure.symbolicLink }
+            guard ((attrs[.size] as? NSNumber)?.intValue ?? Int.max) <= 8 * 1024 * 1024 else {
+                throw CocoaError(.fileReadTooLarge)
+            }
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return ([], nil)
+        }
+        let data = try Data(contentsOf: file)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try decoder.decode([BuildRecord].self, from: data), data)
     }
-    public static func append(_ r: BuildRecord, to root: URL) {
-        var all = load(root); all.insert(r, at: 0); all = Array(all.prefix(200))
-        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
-        try? FileManager.default.createDirectory(at: root.appendingPathComponent(".fpga"), withIntermediateDirectories: true)
-        try? enc.encode(all).write(to: url(root), options: .atomic)
+
+    public static func load(_ root: URL) -> [BuildRecord] { (try? read(root).records) ?? [] }
+
+    private static func update(_ root: URL, adding record: BuildRecord?, removing stage: String? = nil) throws {
+        let lease = try ProjectRunLease(root)
+        defer { withExtendedLifetime(lease) {} }
+        let file = url(root)
+        let (records, baseline) = try read(root)
+        // Preserve fields from older versions even when BuildRecord does not model them.
+        var rows = [[String: Any]]()
+        if let baseline {
+            guard let objects = try JSONSerialization.jsonObject(with: baseline) as? [[String: Any]],
+                  objects.count == records.count else { throw CocoaError(.fileReadCorruptFile) }
+            var count = 0
+            for (item, object) in zip(records, objects) {
+                if item.stage == stage { continue }
+                if item.stage == record?.stage {
+                    count += 1
+                    if count >= 200 { continue }
+                }
+                rows.append(object)
+            }
+        }
+        if let record {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            guard let json = try JSONSerialization.jsonObject(with: encoder.encode(record)) as? [String: Any]
+                else { throw CocoaError(.fileWriteUnknown) }
+            rows.insert(json, at: 0)
+        } else if rows.count == records.count { return }
+        let data = try JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys])
+        guard data.count <= 8 * 1024 * 1024 else { throw CocoaError(.fileWriteOutOfSpace) }
+        if let baseline {
+            try DocumentSafety.save(data, to: file, expected: baseline)
+        } else {
+            try DocumentSafety.ensureSubdirectory(".fpga", in: root)
+            try data.write(to: file, options: .withoutOverwriting)
+        }
     }
+
+    @discardableResult
+    public static func append(_ record: BuildRecord, to root: URL) -> Bool {
+        do { try update(root, adding: record); return true }
+        catch { return false }
+    }
+
     public static func simulationRecords(_ root: URL) -> [BuildRecord] {
         load(root).filter { $0.stage == "Simulation" }
     }
-    /// Preserve legacy non-simulation records and refuse to overwrite unreadable history.
     public static func clearSimulations(_ root: URL) throws {
-        let file = url(root)
-        guard FileManager.default.fileExists(atPath: file.path) else { return }
-        let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
-        let records = try decoder.decode([BuildRecord].self, from: Data(contentsOf: file))
-        let remaining = records.filter { $0.stage != "Simulation" }
-        guard remaining.count != records.count else { return }
-        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(remaining).write(to: file, options: .atomic)
+        try update(root, adding: nil, removing: "Simulation")
     }
     public static func clear(_ root: URL) {
-        try? Data("[]".utf8).write(to: url(root), options: .atomic)
+        // Kept for legacy callers. Require a valid history before changing it.
+        guard let existing = try? read(root), let bytes = existing.bytes else { return }
+        try? DocumentSafety.save(Data("[]".utf8), to: url(root), expected: bytes)
     }
 }
 
 public enum ProjectTemplates {
     public static func identifier(_ s: String) -> String {
-        var o = s.map { $0.isLetter || $0.isNumber || $0 == "_" ? String($0) : "_" }.joined()
+        var o = s.map { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") ? String($0) : "_" }.joined()
         if o.isEmpty || o.first!.isNumber { o = "m_" + o }
+        if HDLLanguage.reserved.contains(o) { o = "m_" + o }
         return o
     }
 
@@ -67,17 +119,47 @@ public enum ProjectTemplates {
 
     /// Creates `name/{src,testbench,simulation}` plus README. Existing folders are never forced into this layout.
     @discardableResult
-    public static func createSimulationProject(name: String, in parent: URL) throws -> URL {
+    public static func createSimulationProject(name: String, in parent: URL, systemVerilog: Bool = false) throws -> URL {
+        guard DocumentSafety.validName(name), parent.isFileURL else { throw DocumentSafety.Failure.invalidName }
         let id = identifier(name)
-        let root = parent.appendingPathComponent(name)
-        guard !FileManager.default.fileExists(atPath: root.path) else {
-            throw CocoaError(.fileWriteFileExists, userInfo: [NSLocalizedDescriptionKey: "A folder named '\(name)' already exists."])
-        }
-        let src = moduleSkeleton(id)
-        try write(src, root.appendingPathComponent("src/\(id).v"))
-        try write(testbench(forSource: src, url: root.appendingPathComponent("src/\(id).v")) ?? "", root.appendingPathComponent("testbench/\(id)_tb.v"))
-        try FileManager.default.createDirectory(at: root.appendingPathComponent("simulation"), withIntermediateDirectories: true)
-        try write("# \(name)\n\nOpen this folder in Verilog IDE and press ⌘R to simulate.\n", root.appendingPathComponent("README.md"))
+        let root = parent.appendingPathComponent(name, isDirectory: true)
+        let fm = FileManager.default
+        // mkdir with no intermediate creation is exclusive, including dangling links.
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        let ext = systemVerilog ? "sv" : "v"
+        let source = moduleSkeleton(id, systemVerilog: systemVerilog)
+        let src = try DocumentSafety.ensureSubdirectory("src", in: root)
+        let tests = try DocumentSafety.ensureSubdirectory("testbench", in: root)
+        try DocumentSafety.ensureSubdirectory("simulation", in: root)
+        let design = src.appendingPathComponent("\(id).\(ext)")
+        try Data(source.utf8).write(to: design, options: .withoutOverwriting)
+        let testbench = """
+        `timescale 1ns/1ps
+
+        module \(id)_tb;
+            reg a, b;
+            wire y;
+            integer i;
+            \(id) dut (.a(a), .b(b), .y(y));
+
+            initial begin
+                $dumpfile("waveform.vcd");
+                $dumpvars(0, \(id)_tb);
+                for (i = 0; i < 4; i = i + 1) begin
+                    {a, b} = i[1:0];
+                    #10;
+                    if (y !== (a & b))
+                        $fatal(1, "AND mismatch for a=%b b=%b y=%b", a, b, y);
+                end
+                $display("PASS: all four input combinations");
+                $finish;
+            end
+        endmodule
+
+        """
+        try Data(testbench.utf8).write(to: tests.appendingPathComponent("\(id)_tb.\(ext)"), options: .withoutOverwriting)
+        let guide = "# \(name)\n\nOpen src/\(id).\(ext) and press ⌘R. The starter testbench checks all four AND gate inputs. Update its expected result when you change the design.\n"
+        try Data(guide.utf8).write(to: root.appendingPathComponent("README.md"), options: .withoutOverwriting)
         return root
     }
 

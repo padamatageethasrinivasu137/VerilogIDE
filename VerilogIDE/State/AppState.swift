@@ -84,15 +84,19 @@ final class AppState: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private var directorySources: [URL: any DispatchSourceProtocol] = [:]
     private var pendingTreeRefresh: DispatchWorkItem?
-    private let recoveryStore = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first.map {
-        DocumentRecoveryStore(directory: $0.appendingPathComponent("VerilogIDE/DocumentRecovery", isDirectory: true))
+    private let recoveryStore: DocumentRecoveryStore?
+    private static var defaultRecovery: DocumentRecoveryStore? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first.map {
+            DocumentRecoveryStore(directory: $0.appendingPathComponent("VerilogIDE/DocumentRecovery", isDirectory: true))
+        }
     }
     private var pendingRecovery: [UUID: DispatchWorkItem] = [:]
     private var recoveryEnding = false
     @Published private(set) var availableRecoveryCount = 0
     @Published private(set) var recoveryWarning: String?
 
-    init() {
+    init(recoveryDirectory: URL? = nil) {
+        recoveryStore = recoveryDirectory.map(DocumentRecoveryStore.init(directory:)) ?? Self.defaultRecovery
         UserDefaults.standard.register(defaults: ["autoSaveBeforeRun": true, "autoLaunchGTKWave": true, "simTimeout": 60.0,
                                                   "waveformDir": "simulation", "editorFontSize": 13.0, "theme": "system"])
         applyToolSettings(); applyTheme()

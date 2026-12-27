@@ -29,16 +29,7 @@ enum WorkspaceInk {
 }
 
 enum VerilogSyntax {
-    static let keywords = """
-    module endmodule input output inout wire reg integer real time parameter localparam assign always initial begin end if else case casex casez endcase default
-    for while repeat forever posedge negedge or and not nand nor xor xnor buf function endfunction task endtask generate endgenerate genvar fork join
-    signed unsigned supply0 supply1 tri wand wor defparam specify endspecify primitive endprimitive table endtable disable wait force release deassign
-    logic bit byte int shortint longint string enum struct union typedef packed always_ff always_comb always_latch interface endinterface modport
-    package endpackage import export class endclass program endprogram unique priority return break continue void automatic static virtual extends new null
-    assert assume cover property sequence endproperty endsequence clocking endclocking rand randc constraint solve before inside dist matches tagged
-    """
-    .split(whereSeparator: \.isWhitespace)
-    .map(String.init)
+    static let keywords = HDLLanguage.keywords
 
     static let constructs = [
         "always @(posedge clk) begin",

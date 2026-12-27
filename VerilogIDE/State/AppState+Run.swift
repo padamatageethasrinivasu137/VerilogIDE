@@ -56,7 +56,9 @@ extension AppState {
 
     func recordHistory(_ stage: String, started: Date, success: Bool, summary: String, root explicitRoot: URL? = nil) {
         guard let root = explicitRoot ?? activeProjectRoot else { return }
-        BuildHistory.append(BuildRecord(stage: stage, started: started, duration: Date().timeIntervalSince(started), success: success, summary: summary), to: root)
+        if !BuildHistory.append(BuildRecord(stage: stage, started: started, duration: Date().timeIntervalSince(started), success: success, summary: summary), to: root) {
+            log(.sim, LogLine("History was not saved. Check the project permissions and .fpga/history.json. Existing history was preserved.", .error))
+        }
         history = activeSimulationProjectRoot.map { BuildHistory.simulationRecords($0) } ?? []
     }
 
@@ -476,28 +478,38 @@ extension AppState {
 
 
     func createTestbenchTemplate(for module: String) {
-        guard let root = activeProjectRoot else { return }
+        guard let root = activeSimulationProjectRoot, !module.isEmpty else { return }
+        let file = activeTab?.url
         Task {
             let index = await Task.detached { SourceIndex.build(root: root) }.value
-            guard let m = index.module(named: module) else { return }
-            let dir = root.appendingPathComponent("testbench"); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let url = dir.appendingPathComponent("\(module)_tb.v")
-            guard !FileManager.default.fileExists(atPath: url.path) else { openFile(url); return }
-            try? TestbenchTemplate.generate(for: m).write(to: url, atomically: true, encoding: .utf8)
-            refreshTrees(); openFile(url)
+            guard activeSimulationProjectRoot == root, activeTab?.url == file,
+                  index.modules[module]?.count == 1, let m = index.module(named: module) else {
+                showError("Cannot create testbench", "The active project changed or the module is missing or ambiguous.")
+                return
+            }
+            do {
+                let dir = try DocumentSafety.ensureSubdirectory("testbench", in: root)
+                let ext = m.file.pathExtension.lowercased() == "sv" ? "sv" : "v"
+                let url = dir.appendingPathComponent("\(module)_tb.\(ext)")
+                let contents = TestbenchTemplate.generate(for: m)
+                try Data(contents.utf8).write(to: url, options: .withoutOverwriting)
+                refreshTrees(selecting: url)
+                openFile(url)
+            } catch { showError("Cannot create testbench", error.localizedDescription) }
         }
     }
 
-    /// Modules that could get a template testbench (those that are not testbenches themselves).
     func designModules() async -> [VerilogModule] {
-        guard let root = activeProjectRoot else { return [] }
+        guard let root = activeSimulationProjectRoot else { return [] }
         let index = await Task.detached { SourceIndex.build(root: root) }.value
+        guard activeSimulationProjectRoot == root else { return [] }
         let tbs = Set(TestbenchDetector.candidates(in: index).map { $0.module.name })
         return index.allModuleNames.compactMap { index.module(named: $0) }.filter { !tbs.contains($0.name) }
     }
 }
 
-// MARK: FPGA flow
+// Inactive legacy implementation, excluded from the RTL application.
+#if VERILOGIDE_LEGACY_FPGA
 extension AppState {
     func updateConfig(_ c: FPGAProjectConfig) {
         fpgaConfig = c
@@ -788,6 +800,10 @@ extension AppState {
         } else { write() }
     }
 
+}
+#endif
+
+extension AppState {
     func installTool(_ tool: Tool) {
         guard let f = tool.brewFormula, let brew = locator.locate(.brew) else { return }
         alert = AppAlert(title: "Install \(tool.displayName) with Homebrew?", message: "This runs `brew install \(f)`. Homebrew verifies package checksums.",

@@ -944,6 +944,7 @@ struct SignalsPanel: View {
     }
 }
 
+#if VERILOGIDE_LEGACY_FPGA
 struct StagePanel: View {
     @EnvironmentObject var app: AppState
     let stage: FPGAStage
@@ -1050,6 +1051,8 @@ struct HardwarePanel: View {
         }
     }
 }
+
+#endif
 
 struct HistoryPanel: View {
     @EnvironmentObject var app: AppState

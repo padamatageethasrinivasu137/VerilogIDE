@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A1B2C3D4E5F60718293A4B5C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6C36FFE920F24CEDB7CFDBFC /* Assets.xcassets */; };
 		A0E400000000000000000006 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = A0E400000000000000000007 /* LICENSE */; };
 		A0E400000000000000000001 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = A0E400000000000000000002 /* SwiftTerm */; };
 		A0E400000000000000000004 /* LICENSE-SwiftTerm.txt in Resources */ = {isa = PBXBuildFile; fileRef = A0E400000000000000000005 /* LICENSE-SwiftTerm.txt */; };
@@ -242,6 +243,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1B2C3D4E5F60718293A4B5C /* Assets.xcassets in Resources */,
 				3B65649F3A3EB77F5888203C /* Samples in Resources */,
 				A0E400000000000000000004 /* LICENSE-SwiftTerm.txt in Resources */,
 				A0E400000000000000000006 /* LICENSE in Resources */,
@@ -278,6 +280,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_APP_SANDBOX = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = VerilogIDE;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
@@ -308,6 +311,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_APP_SANDBOX = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = VerilogIDE;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";

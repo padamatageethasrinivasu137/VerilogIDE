@@ -201,3 +201,13 @@ Session 036 — P04 implemented and unit tested in part. Debug and Release built
 - [x] Verify keyboard entry focus, folder arrows, Settings persistence and numeric cursor values in the running app.
 - [x] Verify real GTKWave launch, focus, stale notification, clean reopen and separate files without requesting reload.
 - [ ] Complete the remaining owner, accessibility, physical shortcut, fresh-install and platform checks. The earlier phase gates remain in force.
+
+### Session 048 — version 1.1
+
+[Results and remaining checks](report.md#session-048)
+
+- [x] Verify pending recovery preserves the previous session after an empty launch or standalone document.
+- [x] Exercise both scrollback limits, shell changes, manual compiler path reset and simulation preference routing.
+- [x] Confirm a background rerun retains the viewer notice on the originating project and reread clears it after close.
+- [x] Run the signed counter candidate and the installed ALU, comparing the app bundles and signatures.
+- [ ] Repeat document opening from a sandboxed client and complete the remaining platform and owner checks.

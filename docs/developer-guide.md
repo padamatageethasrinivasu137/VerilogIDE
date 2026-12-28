@@ -71,3 +71,17 @@ platform and scope. Refresh the workspace, toolchain, settings, simulation,
 signals and GTKWave images after UI acceptance. Review
 [release preparation](RELEASE.md) before tagging; release requires owner
 approval and complete release gates.
+
+## Editor rendering investigation
+
+Open `VerilogIDE/Editor/EditorRenderingLab.swift` in Xcode and show Canvas.
+Compare **AppKit TextKit — Minimal Probe** with **Production EditorPane Text View**.
+The production preview embeds the same `CodeEditor` representable used by
+`EditorPane`, so it exercises the actual editor host rather than an unused
+alternative implementation.
+
+- If the minimal probe displays text but the production preview is blank, inspect
+  the `CodeEditor` coordinator and TextKit lifecycle.
+- If both are blank, investigate AppKit/TextKit host setup and appearance.
+- If both display, but the app editor is blank, inspect `EditorPane` sizing,
+  selected tab identity, and application state updates.

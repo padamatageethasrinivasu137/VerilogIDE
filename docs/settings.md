@@ -16,7 +16,8 @@ files on disk.
 
 An orderly quit can preserve up to 32 saved workspace documents and restore
 up to 32 MiB of content, plus expansion and panel state. Unsaved recovery
-takes precedence over reopening tabs. Check **File Operations → Recover
+takes precedence over reopening tabs. If you quit while recovery is pending
+and have no workspace documents open, the previous saved session is retained. Check **File Operations → Recover
 Unsaved Documents** before editing if a recovery notice appears.
 
 ## Editor

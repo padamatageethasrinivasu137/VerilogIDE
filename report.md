@@ -2,13 +2,12 @@
 
 ## Current handoff
 
-**2026-12-28 · main · local build 0.9.0 (20261228.1)**
+**2026-12-28 · main · version 1.1 (20261228.3)**
 
-The native application and test checkpoint is `6439501e69853fadf55f99e859517f724e9a36dc`.
-The installed Apple Silicon build passed its local checks. Public release and
-owner acceptance remain open. [Session 046](#session-046) records the exact
-scope. [Session 047](#session-047) covers follow-up verification. See [testing](TESTING.md), [checklist](checklist.md), [defects](problems.md)
-and [plan](plan.md). Earlier sessions describe the state at their respective revisions.
+[Session 048](#session-048) covers the current local installation and test results.
+See [testing](TESTING.md), [checklist](checklist.md), [defects](problems.md)
+and [plan](plan.md). Public distribution and owner acceptance remain open.
+Earlier sessions describe their respective revisions.
 
 ## Session 000 — planning and source baseline
 
@@ -558,3 +557,61 @@ combinations and produced a 40 ns trace. A new terminal used the selected
 Bash shell in the project. The scrollback control showed 2,000 lines and
 the Find popover opened and dismissed. Exact scrollback eviction and
 visual highlighting of matches still need a separate check.
+
+## Session 048
+
+The workspace resumed clean at `f9d7ab7`. That checkpoint added document
+types, protection for deferred workspace restoration, GTKWave warnings
+across project switches and native Settings tests. Version 1.1 updates
+the bundle version and onboarding guides. No release, tag or license change.
+
+### Verification on Apple Silicon
+
+macOS 27.2.1, Xcode 27.3, Swift 6.4.4, Icarus 13.0. Counts overlap.
+Reproduce with [the verification instructions](TESTING.md).
+
+| Check | Observed result |
+| --- | --- |
+| Core, HDL and Debug | 67 tests with zero failures, 11 samples passed, Debug succeeded |
+| Editor, document, project and Settings checks with captures | 128 passed |
+| Terminal and workspace | 186 passed |
+| Terminal, workspace and real GTKWave | 213 passed |
+| Workspace alone with real GTKWave | 50 passed using the compiled test host |
+| Release | Build, document metadata, deep signature and both bundled license checks passed |
+
+The prior attempt to compile the workspace check on its own lacked the core
+module. The project script links the Xcode objects and ran it successfully.
+Xcode emitted a CoreDevice plug-in and outdated iOS simulator warning,
+plus skipped AppIntents metadata extraction. Both macOS builds succeeded.
+Mobile simulator setup was outside scope.
+
+- Reproduced a missing GTKWave warning after switching projects during a
+  rerun. The test now confirms the warning on return, no change to the
+  foreground project, a fresh native trace, reuse of the tracked viewer,
+  and notice removal after closing and rereading. No live reload is requested.
+- Verified scrollback eviction at 1,000 and 2,000 lines plus the screen,
+  shell selection, compiler path reset, explicit top and plusargs, waveform
+  folder, disk-only running, automatic Problems and Trace behavior.
+- A temporary Xcode UI test for the prior version launched the wrong app
+  and later hit a restricted temporary path and an undeclared file type.
+  Restored the affected test session entry from its baseline. The final
+  check used explicit bundle paths and inspected the running executables.
+  Direct SystemVerilog open worked. The original Xcode UI test and other
+  sandboxed callers have not been revalidated.
+- Manually ran the signed candidate with a private counter copy. The console
+  reported `PASS counter` and Signals displayed 10 declarations through
+  120,000 ticks at 1 ps. The documented shell example passed independently.
+- Verified an extraction of the previous installation, exchanged app bundles
+  atomically and compared the installed tree to the verified candidate.
+  Ran the installed app on a temporary ALU testbench. All 1,024 vectors passed.
+  Signals showed the waveform and the Simulation settings showed the correct
+  project, compile/runtime limits and behavior switches. Checked recovery hashes.
+- Local executable SHA-256 is
+  `3b2780c5780f4b7f4fb89bff490271174aa0af7152ee9b80a6259b90c904295b`.
+  This is an arm64 ad-hoc signed build. Logs are local under `build/v1.1`.
+  The [preceding hosted run](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/52302198126)
+  passed Linux samples but never obtained a macOS runner.
+
+The broader platform, accessibility, long-duration, external-viewer, migration,
+permission and owner checks in [Session 046](#session-046) and the
+[acceptance ledger](checklist.md) remain open unless covered above.

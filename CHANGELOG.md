@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased · Local 0.9.0 development build
+## 1.1 · 2026-12-28 · source build
+
+- Added macOS file declarations for Verilog, SystemVerilog, headers and VCD.
+- Preserve a deferred workspace when recovery is still pending and no workspace document is open.
+- Added a [first project walkthrough](docs/first-project.md) and [runnable examples](Samples/Exercises/README.md).
 
 - Added a native VCD trace with a shared cursor, zoom, pan, numeric formats
   and bounded reading. The IDE identifies stale external GTKWave views and

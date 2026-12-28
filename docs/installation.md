@@ -1,13 +1,13 @@
 # Installation
 
-[Documentation home](index.md) · [Next: Quick start](quick-start.md)
+[Documentation home](index.md) · [Next — create a project](first-project.md)
 
 ## Requirements
 
 - A Mac running macOS 14 or later (the project's configured deployment target).
-- Full Xcode 15.3 or newer is the project's documented baseline. Recent
-  successful CI used Xcode 26.6; the minimum Xcode/macOS combination is not
-  independently retested here.
+- Use full Xcode. The 1.1 local checks used an Apple Silicon Mac with macOS
+  27.2.1, Xcode 27.3, Swift 6.4.4 and Icarus 13.0. Xcode 15.3 is the
+  documented baseline. The oldest macOS and Xcode pairing is unverified.
 - Git and Icarus Verilog (`iverilog` compiler and `vvp` runtime).
 - Internet access for initial Xcode package resolution and tool installation.
 - GTKWave is optional. Signals → Trace displays a native VCD preview.
@@ -81,6 +81,17 @@ Choose Build > Toolchain Manager, then Detect Tools. If Icarus tools are
 missing, use Settings > Tools to enter the executable paths printed by
 `command -v` above. GTKWave can be selected separately. The Tools tab or
 Toolchain Manager can refresh tool detection.
+
+## Install in Applications
+
+For a first install, run the [AND gate check](first-project.md), quit the
+app, then in Finder choose **Go → Go to Folder** and enter the path to your
+checkout's `build` directory. Drag `VerilogIDE.app` to Applications if there
+is no existing copy. Open the copy in Applications and check **VerilogIDE →
+About VerilogIDE** for version 1.1. The app needs the external tools to
+remain installed. Your HDL projects can live anywhere you can read and write.
+
+If a copy already exists, follow the update steps below before replacing it.
 
 ## 4. Update or roll back
 

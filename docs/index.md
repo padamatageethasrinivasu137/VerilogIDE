@@ -2,15 +2,17 @@
 
 VerilogIDE is a free, MIT-licensed macOS environment for writing hardware
 description languages (HDL), running Icarus simulations and inspecting VCD
-waveforms. It is a development build, not yet a supported stable release.
+waveforms. Version 1.1 builds from source. See the [installation guide](installation.md) for requirements.
 
 ## Start here
 
 1. [Install from source](installation.md) — requirements, tools, build and update.
-2. [Run your first simulation](quick-start.md) — a working multiplexer.
-3. [Learn with the included circuits](tutorials/basic-circuits.md) — an AND gate,
+2. [Create your first project](first-project.md) — an AND gate, a passing test and two mistakes to debug.
+3. [Open an existing project](quick-start.md) — a working multiplexer.
+4. [Run the clocked counter](../Samples/Exercises/README.md) — compare the IDE with Icarus in Terminal.
+5. [Learn with the included circuits](tutorials/basic-circuits.md) — an AND gate,
    a multiplexer and five self-checking SystemVerilog projects.
-4. [Tour the workspace](user-guide.md) — Explorer, editor, panels and terminal.
+6. [Tour the workspace](user-guide.md) — Explorer, editor, panels and terminal.
 
 ## Reference
 

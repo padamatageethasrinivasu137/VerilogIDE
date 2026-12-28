@@ -9,6 +9,7 @@ directories. The tests create temporary fixtures.
 CAPTURE_SAMPLE=1 Scripts/test_all.sh
 Scripts/verify_terminal.sh
 VERIFY_GTKWAVE=1 Scripts/verify_terminal.sh
+VERIFY_GTKWAVE=1 Scripts/verify_terminal.sh build/VerificationDerivedData --workspace-only
 Scripts/build_app.sh
 codesign --verify --strict --deep build/VerilogIDE.app
 ```

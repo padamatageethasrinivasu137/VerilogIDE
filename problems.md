@@ -1,6 +1,14 @@
 # VerilogIDE — defect and risk register
 
-## Current findings · Session 046
+## Version 1.1 follow-up
+
+[Session 048](report.md#session-048) records the project-switch GTKWave
+warning fix, recovery protection, file-type registrations and local results.
+A detached GTKWave launcher can outlive process tracking. Native VCD preview
+remains the safest way to inspect a rerun. The standalone Xcode UI runner
+has not repeated the external document-open check after the declaration fix.
+
+## Session 046 findings
 
 These findings supersede earlier status notes for the same behavior. See the
 [verification record](report.md#session-046) and [remaining acceptance checks](checklist.md).

@@ -21,8 +21,12 @@ Choose File > Open Folder or New Project to start. Drag the vertical divider
 between Explorer and editor to resize Explorer; double-click it for automatic
 width. The Explorer toggle hides/shows the left pane. Drag the horizontal
 divider to resize the bottom panel (double-click to reset). Command-J toggles
-the bottom panel. Divider behavior and small-window visual acceptance remain
-pending on the owner's Mac.
+the bottom panel.
+
+You can also use Finder’s **Open With → VerilogIDE** for `.v`, `.vh`,
+`.sv` and `.svh` text files. A `.vcd` opens in the native waveform viewer.
+Use **Open Folder** for projects with multiple dependencies. Choose a source
+or testbench tab to run a simulation. Header files are included by source files.
 
 ## Editing HDL
 

@@ -2,7 +2,11 @@
 
 These changes are on main. A stable version has yet to be published.
 
-## Local 0.9.0 development build
+## Version 1.1 · source build
+
+- [Build the app](installation.md), [create an AND gate](first-project.md) or [simulate a counter](../Samples/Exercises/README.md).
+- Open Verilog and SystemVerilog sources and headers from macOS. VCD files open for viewing.
+- Keep deferred workspace tabs when quitting with recovery pending and no workspace document open.
 
 - Inspect VCD values and zoom in Signals → Trace. A stale GTKWave window
   must be closed before opening the updated file in a fresh viewer.

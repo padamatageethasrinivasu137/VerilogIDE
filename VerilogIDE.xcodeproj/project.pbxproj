@@ -299,8 +299,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = VerilogIDE/Resources/Info.plist;
-				MARKETING_VERSION = 0.9.0;
-				CURRENT_PROJECT_VERSION = 20261228.2;
+				MARKETING_VERSION = 1.1;
+				CURRENT_PROJECT_VERSION = 20261228.3;
 				INFOPLIST_KEY_CFBundleDisplayName = VerilogIDE;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
@@ -333,8 +333,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = VerilogIDE/Resources/Info.plist;
-				MARKETING_VERSION = 0.9.0;
-				CURRENT_PROJECT_VERSION = 20261228.2;
+				MARKETING_VERSION = 1.1;
+				CURRENT_PROJECT_VERSION = 20261228.3;
 				INFOPLIST_KEY_CFBundleDisplayName = VerilogIDE;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;

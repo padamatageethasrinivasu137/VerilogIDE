@@ -64,6 +64,7 @@ result=0
 /usr/bin/open -n -W --stdout "$scratch/checks" --stderr "$scratch/errors" \
   --env "HOME=$scratch/home" --env "ZDOTDIR=$scratch/home" --env HISTFILE=/dev/null \
   --env PYTHON_HISTORY=/dev/null --env "VERIFY_GTKWAVE=${VERIFY_GTKWAVE:-0}" \
+  --env "CI=${CI:-false}" \
   --env "CAPTURE_SAMPLE=${CAPTURE_SAMPLE:-0}" \
   --env "PATH=$PATH" "$bundle" --args "$scratch" "${@:2}" || result=$?
 if [[ -n "$stream" ]]; then

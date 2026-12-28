@@ -37,7 +37,12 @@ They compare two new terminals with different shells and measure the
 compiler path reset, plusargs, the output folder, save-before-run, native
 Trace and automatic Problems display using a deliberate syntax error.
 The dialog tests use a visible host window and print each expected
-title and button before the corresponding action.
+title and button before the corresponding action. If a run stops there,
+check the reported run-loop mode, activation, modal window and visibility.
+The harness waits for the expected visible panel and checks its contents
+before clicking. In CI, an editor probe still running after 90 seconds
+also attempts to print a short stack sample of its own process. The
+180-second deadline and completion marker still apply.
 
 The native suites overlap. Record their individual counts, warnings and exits.
 A successful CI editor run does not cover the full terminal or GTKWave probes.

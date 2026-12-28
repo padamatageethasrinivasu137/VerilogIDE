@@ -629,3 +629,18 @@ Mobile simulator setup was outside scope.
 The broader platform, accessibility, long-duration, external-viewer, migration,
 permission and owner checks in [Session 046](#session-046) and the
 [acceptance ledger](checklist.md) remain open unless covered above.
+
+### Hosted dialog investigation
+
+The [Intel run on a1d8916](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/52345187243)
+passed the core and HDL tests and built Debug. The native probe confirmed
+foreground focus, then timed out after announcing the legacy file picker.
+The host now polls common and modal run-loop modes, logs visibility and
+guards against reentrant clicks. It still checks all three initial checkbox
+states, the selected file, cancellation and exact deletion. The CI editor
+host attempts a stack sample during a prolonged stall.
+
+The local CI-mode repeat passed 67 core tests, 11 HDL samples and 128
+editor checks. The terminal run passed 186 checks. Another application
+took focus during the next terminal assertion. An unchanged repeat with
+GTKWave passed all 213 checks. These changes affect the test host only.

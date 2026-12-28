@@ -214,6 +214,8 @@ extension TerminalRegression {
     @MainActor private final class ModalSteps {
         var index = 0
         var mismatch = false
+        var inspecting = false
+        var polls = 0
     }
 
     static func modalActions(_ steps: [(String, String, ([NSView]) -> Bool)], perform action: () -> Void) throws {
@@ -221,8 +223,26 @@ extension TerminalRegression {
         print("Expecting native dialog:", steps.map { $0.0 }.joined(separator: " → "))
         let timer = Timer(timeInterval: 0.15, repeats: true) { _ in
             MainActor.assumeIsolated {
-                guard let window = NSApp.modalWindow, window.isVisible,
-                      let content = window.contentView else { return }
+                guard !status.inspecting, !status.mismatch else { return }
+                status.polls += 1
+                let modal = NSApp.modalWindow
+                if status.polls == 1 || status.polls == 12 {
+                    print("Dialog poll", RunLoop.main.currentMode?.rawValue ?? "unknown",
+                          "active", NSApp.isActive, "modal", modal != nil, "visible", modal?.isVisible == true)
+                }
+                if status.polls > 100 {
+                    print("Timed out waiting for native dialog", status.index + 1)
+                    status.mismatch = true
+                    if modal != nil { NSApp.abortModal() }
+                    return
+                }
+                guard let window = modal, let content = window.contentView else { return }
+                guard window.isVisible else {
+                    if status.polls == 12 { window.makeKeyAndOrderFront(nil) }
+                    return
+                }
+                status.inspecting = true
+                defer { status.inspecting = false }
                 func children(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(children) }
                 let views = children(content)
                 let labels = views.compactMap { ($0 as? NSTextField)?.stringValue }.joined(separator: "\n")
@@ -237,10 +257,14 @@ extension TerminalRegression {
                     return
                 }
                 status.index += 1
+                status.polls = 0
                 print("Clicking", button, "in", title)
                 target.performClick(nil)
             }
         }
+        // AppKit may service common modes during presentation before switching
+        // to the modal panel loop. Only a visible application modal is eligible.
+        RunLoop.main.add(timer, forMode: .common)
         RunLoop.main.add(timer, forMode: .modalPanel)
         defer { timer.invalidate() }
         action()
@@ -263,6 +287,7 @@ extension TerminalRegression {
                     let boxes = views.compactMap { $0 as? NSButton }.filter { $0.title.contains(".vcd") }
                     guard boxes.count == 3, boxes.allSatisfy({ $0.state == .off }),
                           let box = boxes.first(where: { $0.title.contains(files[1]) }) else { return false }
+                    print("Selecting the second disposable VCD")
                     box.performClick(nil)
                     return boxes.filter { $0.state == .on }.count == 1
                 }),

@@ -66,6 +66,24 @@ struct TerminalRegression {
         // The probe is a standalone executable. Bound waits even if AppKit
         // blocks the main thread before a modal action or assertion returns.
         setbuf(stdout, nil)
+        // Preserve the main thread's call stack if a hosted editor check
+        // blocks before its run-loop timers can report an assertion.
+        if ProcessInfo.processInfo.environment["CI"] == "true",
+           CommandLine.arguments.contains("--editor-only") {
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 90) {
+                let sample = Process()
+                let output = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("probe.sample")
+                sample.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+                sample.arguments = [String(getpid()), "1", "-file", output.path]
+                do {
+                    try sample.run()
+                    sample.waitUntilExit()
+                    let stack = try String(contentsOf: output, encoding: .utf8)
+                    print(stack.split(separator: "\n").drop(while: { !$0.contains("Call graph:") })
+                        .prefix(55).joined(separator: "\n"))
+                } catch { print("Host stack unavailable:", error) }
+            }
+        }
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 180) {
             FileHandle.standardError.write(Data("FAIL  native regression exceeded 180 seconds\n".utf8))
             _exit(124)

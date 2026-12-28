@@ -183,7 +183,7 @@ Session 036 — P04 implemented and unit tested in part. Debug and Release built
 - [x] DOCS-03 Workspace, editor, file operations, settings and focus-aware keyboard draft.
 - [x] DOCS-04 Simulation, VCD, troubleshooting, FAQ and two existing CI-checked circuit fixtures; manual expected truth tables distinguished from assertions.
 - [x] DOCS-05 Developer guide, index, README/contribution/release navigation and relative link/anchor verification.
-- [ ] DOCS-06 Expand progressive tutorials with assertion-based tests and CI.
+- [x] DOCS-06 Expand progressive tutorials with assertion-based tests and CI. Five [self-checking exercises](docs/tutorials/basic-circuits.md) passed in the command line and native controller suites. See [Session 047](report.md#session-047).
 - [ ] DOCS-07 Candidate Mac beginner walkthrough, minimum toolchain, physical shortcuts/accessibility and final screenshots.
 - [ ] DOCS-08 New-user/owner documentation review and decide on searchable site.
 - [ ] DOCS-GATE Accepted documentation for stable release; P06/P07 gates unchanged.

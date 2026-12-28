@@ -3,6 +3,15 @@ import SwiftUI
 import SwiftTerm
 import VerilogIDECore
 
+// CI displays can be smaller than the requested content. Let the test
+// window extend offscreen without AppKit fitting it to the visible desktop.
+// The production view still performs its own layout at each requested size.
+private final class CaptureWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+}
+
 extension TerminalRegression {
     /// Mount the production wrapper so a regression in makeNSView is visible.
     static func editorQuotes() throws {
@@ -189,8 +198,9 @@ extension TerminalRegression {
         guard app.tabs.count == 2, app.alert == nil else { throw Failure(check: "sample tabs") }
         app.selection = app.activeTab?.url
         let view = NSHostingView(rootView: ContentView().environmentObject(app))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1140, height: 680),
-                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        view.sizingOptions = []
+        let window = CaptureWindow(contentRect: NSRect(x: 0, y: 0, width: 1140, height: 680),
+                                   styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = view
@@ -198,6 +208,12 @@ extension TerminalRegression {
         defer { window.close() }
         let directory = repo.appendingPathComponent("build", isDirectory: true)
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        func verifyBitmap(_ image: NSBitmapImageRep, size: NSSize) throws {
+            let pixels = window.convertToBacking(NSRect(origin: .zero, size: size)).size
+            guard image.pixelsWide == Int(pixels.width), image.pixelsHigh == Int(pixels.height) else {
+                throw Failure(check: "expected \(pixels) pixels, got \(image.pixelsWide) × \(image.pixelsHigh)")
+            }
+        }
         func capture(_ name: String, width: Int, height: Int, appearance: NSAppearance.Name) throws {
             window.appearance = NSAppearance(named: appearance)
             let size = NSSize(width: CGFloat(width), height: CGFloat(height))
@@ -205,10 +221,12 @@ extension TerminalRegression {
             RunLoop.main.run(until: Date().addingTimeInterval(0.8))
             view.layoutSubtreeIfNeeded()
             view.displayIfNeeded()
+            print("Requested \(size), got \(view.bounds.size) at \(window.backingScaleFactor)x")
             try check("workspace \(name) content size", view.bounds.size == size)
             guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
                 throw Failure(check: "allocate workspace snapshot")
             }
+            try verifyBitmap(rep, size: size)
             view.cacheDisplay(in: view.bounds, to: rep)
             guard let png = rep.representation(using: .png, properties: [:]) else {
                 throw Failure(check: "encode workspace snapshot")
@@ -238,6 +256,7 @@ extension TerminalRegression {
         try capture("sample-simulation", width: 960, height: 600, appearance: .darkAqua)
         for page in SettingsPage.allCases {
             let settings = NSHostingView(rootView: SettingsView(initialPage: page).environmentObject(app))
+            settings.sizingOptions = []
             window.contentView = settings
             window.appearance = NSAppearance(named: page == .general || page == .simulation ? .aqua : .darkAqua)
             window.setContentSize(NSSize(width: 650, height: 540))
@@ -246,6 +265,7 @@ extension TerminalRegression {
             settings.layoutSubtreeIfNeeded()
             settings.displayIfNeeded()
             guard let rep = settings.bitmapImageRepForCachingDisplay(in: settings.bounds) else { throw Failure(check: "settings snapshot") }
+            try verifyBitmap(rep, size: NSSize(width: 650, height: 540))
             settings.cacheDisplay(in: settings.bounds, to: rep)
             guard let result = rep.representation(using: .png, properties: [:]) else { throw Failure(check: "settings PNG") }
             try result.write(to: directory.appendingPathComponent("settings-\(page.rawValue).png"), options: .atomic)

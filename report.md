@@ -540,3 +540,21 @@ The revised native editor probe passed 109 checks twice locally, once
 in isolation and once in the complete Debug workflow with CI streaming.
 The second run also passed all 67 core tests, eleven sample checks and
 the Debug build. See local logs `host-probe.log` and `host-debug.log`.
+
+The [Apple Silicon follow-up](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/52276114557)
+passed Linux samples, Mac core, samples, Debug and the native controller
+cases, including all five self-checking exercises. Its first workspace
+capture failed the content-size check. The test window now allows content
+larger than the available desktop and logs the actual bounds and scale.
+The size checks remain in place. The probe also checks each exported
+bitmap against the backing pixel dimensions. All 109 checks passed
+locally with this change. Reviewed the light, dark and trace captures.
+The revised launcher also passed the terminal (167) and GTKWave (189)
+suites locally. See `host-terminal.log` and `host-gtk.log`.
+
+In a separate app identity, New Project created a SystemVerilog design,
+testbench and README. The generated gate test passed all four input
+combinations and produced a 40 ns trace. A new terminal used the selected
+Bash shell in the project. The scrollback control showed 2,000 lines and
+the Find popover opened and dismissed. Exact scrollback eviction and
+visual highlighting of matches still need a separate check.

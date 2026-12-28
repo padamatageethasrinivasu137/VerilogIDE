@@ -1,6 +1,6 @@
 import Foundation
 
-public enum DumpPolicy: Sendable { case ask, generateWrapper, skip }
+public enum DumpPolicy: String, Codable, Sendable { case ask, generateWrapper, skip }
 
 public struct SimulationOptions: Sendable {
     public var testbenchModule: String?
@@ -10,6 +10,8 @@ public struct SimulationOptions: Sendable {
     public var orderedSources: [String] = []
     public var extraFlags: [String] = []
     public var timeoutSeconds: TimeInterval = 60
+    public var compileTimeout: TimeInterval = 120
+    public var plusargs: [String] = []
     public var dumpPolicy: DumpPolicy = .ask
     public var waveformDir = "simulation"      // relative to the project, or absolute
     public init() {}
@@ -57,6 +59,7 @@ public struct SimulationPlan: Sendable {
     public var compileArguments: [String]
     public var runArguments: [String]
     public var timeout: TimeInterval
+    public var compileTimeout: TimeInterval
     public var warnings: [String]
 }
 
@@ -86,6 +89,7 @@ public final class SimulationManager: @unchecked Sendable {
     // MARK: Planning (pure; no disk writes)
 
     public func plan(index: SourceIndex, projectRoot: URL, options: SimulationOptions) throws -> SimulationPlan {
+        try options.validate()
         guard let iverilog = locator.locate(.iverilog) else { throw SimulationError.toolMissing("Icarus Verilog (iverilog)") }
         guard let vvp = locator.locate(.vvp) else { throw SimulationError.toolMissing("VVP (vvp)") }
 
@@ -125,9 +129,6 @@ public final class SimulationManager: @unchecked Sendable {
         guard simDir.path.hasPrefix(root.path + "/"),
               !options.waveformDir.split(separator: "/").contains("..") else {
             throw SimulationError.ioError("Use a waveform directory within this project.")
-        }
-        guard !options.extraFlags.contains(where: { $0.hasPrefix("-o") || $0.hasPrefix("-f") || $0.hasPrefix("-c") }) else {
-            throw SimulationError.ioError("Compiler output and file lists are managed by the IDE. Remove -o, -f or -c from extra flags.")
         }
         func isInsideProject(_ candidate: URL) -> Bool {
             let projectPath = root.resolvingSymlinksInPath().standardizedFileURL.path
@@ -212,7 +213,8 @@ public final class SimulationManager: @unchecked Sendable {
         return SimulationPlan(projectRoot: root, testbench: tb, sourceFiles: sources, iverilog: iverilog, vvp: vvp,
                               buildDir: buildDir, simulationDir: simDir, vvpFile: vvpFile, expectedVCD: expected,
                               wrapperFile: wrapperFile, wrapperSource: wrapperSource, compileArguments: args,
-                              runArguments: ["-n", vvpFile.path], timeout: options.timeoutSeconds, warnings: warnings)
+                              runArguments: ["-n", vvpFile.path] + options.plusargs, timeout: options.timeoutSeconds,
+                              compileTimeout: options.compileTimeout, warnings: warnings)
     }
 
     static func timestamp() -> String {
@@ -276,10 +278,10 @@ public final class SimulationManager: @unchecked Sendable {
         let ch = ProcessHandle()
         if setCurrent(ch) { return fail("Stopped.", cancelled: true) }
         let compile = await ProcessRunner.run(executable: plan.iverilog, arguments: plan.compileArguments, cwd: plan.projectRoot,
-                                              timeout: 120, handle: ch, captureLimit: 4 * 1024 * 1024) { stream, text in
+                                              timeout: plan.compileTimeout, handle: ch, captureLimit: 4 * 1024 * 1024) { stream, text in
             onLog(LogLine(text.trimmingCharacters(in: .newlines), stream == .stderr ? .error : .output))
         }
-        let diags = DiagnosticParser.parseIcarus(compile.stderr + "\n" + compile.stdout, baseDir: plan.projectRoot)
+        var diags = DiagnosticParser.parseIcarus(compile.stderr + "\n" + compile.stdout, baseDir: plan.projectRoot)
         if compile.timedOut { return fail("Compilation timed out.", compile: compile.exitCode, diags: diags, timedOut: true) }
         if compile.cancelled || lock.withLock({ stopRequested }) { return fail("Stopped.", compile: compile.exitCode, diags: diags, cancelled: true) }
         if compile.exitCode != 0 || !fm.fileExists(atPath: plan.vvpFile.path) {
@@ -298,18 +300,16 @@ public final class SimulationManager: @unchecked Sendable {
         onLog(LogLine("$ " + displayCommand(plan.vvp, plan.runArguments) + "   (cwd: \(output.workingDirectory.path))", .command))
         let rh = ProcessHandle()
         if setCurrent(rh) { return fail("Stopped.", compile: 0, cancelled: true) }
-        let markers = Locked(0)
         let lines = Locked(0)
         let run = await ProcessRunner.run(executable: plan.vvp, arguments: plan.runArguments, cwd: output.workingDirectory,
                                           timeout: plan.timeout, handle: rh, captureLimit: 4 * 1024 * 1024) { stream, text in
             for line in text.split(whereSeparator: \.isNewline) {
                 let count = lines.with { $0 += 1; return $0 }
                 if count > 5000 {
-                    if count == 5001 { onLog(LogLine("Live output limited to 5,000 lines. Later messages and assertion markers may be omitted.", .info)) }
+                    if count == 5001 { onLog(LogLine("Live output limited to 5,000 lines. Check Problems for reported failures.", .info)) }
                     break
                 }
                 let s = String(line)
-                if s.range(of: #"(?i)\b(error|fail(ed|ure)?|assertion)\b"#, options: .regularExpression) != nil { markers.with { $0 += 1 } }
                 onLog(LogLine(s, stream == .stderr ? .error : .output))
             }
         }
@@ -318,11 +318,23 @@ public final class SimulationManager: @unchecked Sendable {
             onLog(LogLine("Simulation exceeded the \(Int(plan.timeout)) s timeout and was terminated. Does the testbench call $finish?", .error))
             return fail("Timed out after \(Int(plan.timeout)) s", run: run.exitCode, diags: diags, timedOut: true)
         }
+        let runtime = DiagnosticParser.parseRuntime(run.stdout + "\n" + run.stderr, baseDir: plan.projectRoot)
+        diags += runtime
         if run.exitCode != 0 {
             onLog(LogLine("vvp exited with status \(run.exitCode).", .error))
             return fail("Simulation failed (exit \(run.exitCode))", run: run.exitCode, diags: diags)
         }
 
+        if !runtime.isEmpty {
+            let message = "Testbench reported a failure (vvp exit \(run.exitCode))"
+            onLog(LogLine(message, .error))
+            var outcome = fail(message, run: run.exitCode, diags: diags)
+            outcome.failureMarkers = runtime.count
+            return outcome
+        }
+        let truncated = run.stdout.hasSuffix("[Output truncated by VerilogIDE]\n")
+            || run.stderr.hasSuffix("[Output truncated by VerilogIDE]\n")
+        if truncated { onLog(LogLine("Output capture reached its limit. Later assertions are unverified.", .info)) }
         // 3. Waveform validation
         var info: VCDInfo?, problem: String?
         if let v = plan.expectedVCD {
@@ -350,8 +362,8 @@ public final class SimulationManager: @unchecked Sendable {
         let dur = Date().timeIntervalSince(start)
         onLog(LogLine("Simulation finished in \(String(format: "%.2f", dur)) s", .success))
         return SimulationOutcome(success: true, compileExitCode: 0, runExitCode: run.exitCode, timedOut: false, cancelled: false,
-                                 duration: dur, diagnostics: diags, vcd: info, vcdProblem: problem, failureMarkers: markers.get,
-                                 summary: "Simulation finished")
+                                 duration: dur, diagnostics: diags, vcd: info, vcdProblem: problem, failureMarkers: 0,
+                                 summary: problem != nil ? "Simulation finished without a usable waveform" : (truncated ? "Finished with truncated output" : "Simulation finished"))
     }
 
 

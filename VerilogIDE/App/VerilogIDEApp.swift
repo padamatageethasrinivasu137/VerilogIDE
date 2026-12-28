@@ -48,7 +48,7 @@ struct VerilogIDEApp: App {
     var body: some Scene {
         Window("VerilogIDE", id: "workspace") {
             ContentView().environmentObject(app).frame(minWidth: 960, minHeight: 600)
-                .background(WorkspaceCloseButton())
+                .background(WorkspaceCloseButton(app: app))
                 .onAppear { delegate.appState = app }
                 .onOpenURL { url in app.openWorkspaceItem(url) }
         }
@@ -120,7 +120,8 @@ struct VerilogIDEApp: App {
                 Button("Save As…") { app.saveActiveAs() }.keyboardShortcut("s", modifiers: [.option, .command, .shift]).disabled(app.activeTab == nil)
                 Button("Reload from Disk…") { app.reloadActiveFromDisk() }.disabled(app.activeTab == nil)
                 Button("Close Tab / Terminal Pane") {
-                    if app.terminals.hasFocusedSession { app.terminals.closeFocusedSession() }
+                    if let window = NSApp.keyWindow, window !== app.workspaceWindow { window.performClose(nil) }
+                    else if app.terminals.hasFocusedSession { app.terminals.closeFocusedSession() }
                     else if app.activeTab != nil { app.closeActive() }
                     else { NSApp.terminate(nil) }
                 }.keyboardShortcut("w")
@@ -149,11 +150,15 @@ struct VerilogIDEApp: App {
             }
             #endif
             CommandMenu("Go") {
-                Button("Go to Line…") { app.promptGoToLine() }.disabled(app.activeTab == nil)
+                Button("Go to Line…") { app.promptGoToLine() }.keyboardShortcut("l", modifiers: [.command, .option]).disabled(app.activeTab == nil)
                 Button("Command Palette…") { app.showPalette = true }.keyboardShortcut("p", modifiers: [.command, .shift])
-                Button("Find in Files") { app.bottomTab = .search; app.showBottomPanel = true }.keyboardShortcut("f", modifiers: [.command, .shift])
+                Button("Find in Files") { app.showProjectSearch() }.keyboardShortcut("f", modifiers: [.command, .shift])
                 Button("Simulation History") { app.bottomTab = .history; app.showBottomPanel = true }
                 Button("Tool Output") { app.bottomTab = .output; app.showBottomPanel = true }
+                Button("Toggle Explorer") {
+                    let defaults = UserDefaults.standard
+                    defaults.set(!defaults.flag("workspace.sidebarVisible", true), forKey: "workspace.sidebarVisible")
+                }.keyboardShortcut("b")
                 Button("Toggle Bottom Panel") { app.showBottomPanel.toggle() }.keyboardShortcut("j")
                 Button("New Terminal") { app.showTerminal(new: true) }.keyboardShortcut("`", modifiers: [.control, .shift])
             }
@@ -202,10 +207,13 @@ private struct TerminalCommands: Commands {
 /// Intercept the traffic light before the window disappears, leaving SwiftUI's
 /// window delegate (resizing, restoration and toolbar handling) untouched.
 private struct WorkspaceCloseButton: NSViewRepresentable {
+    let app: AppState
     final class Host: NSView {
+        weak var app: AppState?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard let close = window?.standardWindowButton(.closeButton) else { return }
+            app?.workspaceWindow = window
             close.target = self
             close.action = #selector(requestQuit)
         }
@@ -213,6 +221,6 @@ private struct WorkspaceCloseButton: NSViewRepresentable {
         @objc private func requestQuit() { NSApp.terminate(nil) }
     }
 
-    func makeNSView(context: Context) -> Host { Host() }
+    func makeNSView(context: Context) -> Host { let host = Host(); host.app = app; return host }
     func updateNSView(_ view: Host, context: Context) {}
 }

@@ -113,7 +113,9 @@ final class PTYSession: ObservableObject, Identifiable, TerminalViewDelegate {
     }
 
     init(cwd: URL, shell: String? = nil) {
-        self.shell = shell ?? Self.loginShell
+        let choice = UserDefaults.standard.string(forKey: "terminal.shell") ?? ""
+        let selected = ["/bin/zsh", "/bin/bash"].contains(choice) ? choice : Self.loginShell
+        self.shell = shell ?? selected
         self.cwd = cwd
         view = SessionTerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 300),
                                      font: .monospacedSystemFont(ofSize: 13, weight: .regular))
@@ -122,7 +124,8 @@ final class PTYSession: ObservableObject, Identifiable, TerminalViewDelegate {
         view.nativeBackgroundColor = NSColor(srgbRed: 0.078, green: 0.098, blue: 0.118, alpha: 1)
         view.nativeForegroundColor = NSColor(srgbRed: 0.84, green: 0.87, blue: 0.90, alpha: 1)
         view.caretColor = NSColor(srgbRed: 0.58, green: 0.87, blue: 0.73, alpha: 1)
-        view.getTerminal().changeHistorySize(10_000)
+        let lines = UserDefaults.standard.integer(forKey: "terminal.scrollback")
+        view.getTerminal().changeHistorySize(min(50_000, max(1_000, lines == 0 ? 10_000 : lines)))
     }
 
     var plainText: String {
@@ -388,7 +391,7 @@ final class PTYSession: ObservableObject, Identifiable, TerminalViewDelegate {
     nonisolated func rangeChanged(source: SwiftTerm.TerminalView, startY: Int, endY: Int) {}
     nonisolated func bell(source: SwiftTerm.TerminalView) {
         onDelegateMainActor { session in
-            guard !session.closing, !session.exited else { return }
+            guard !session.closing, !session.exited, UserDefaults.standard.flag("terminal.bell", true) else { return }
             NSSound.beep()
         }
     }

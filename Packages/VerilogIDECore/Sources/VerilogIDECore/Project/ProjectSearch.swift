@@ -8,7 +8,10 @@ public enum ProjectSearch {
         public let url: URL
         public let line: Int
         public let text: String
-        public init(url: URL, line: Int, text: String) {
+        /// UTF-16 match relative to the beginning of the line.
+        public let match: NSRange?
+        public init(url: URL, line: Int, text: String, match: NSRange? = nil) {
+            self.match = match
             self.url = url
             self.line = line
             self.text = text
@@ -72,7 +75,7 @@ public enum ProjectSearch {
                     let string = row as NSString
                     let start = max(0, match.location - 120)
                     let excerpt = string.substring(with: NSRange(location: start, length: min(400, string.length - start)))
-                    result.hits.append(.init(url: file, line: line, text: excerpt.trimmingCharacters(in: .whitespaces)))
+                    result.hits.append(.init(url: file, line: line, text: excerpt.trimmingCharacters(in: .whitespaces), match: match))
                 }
                 location = end
                 line += 1

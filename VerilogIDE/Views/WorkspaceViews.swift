@@ -14,12 +14,12 @@ struct MainToolbar: ToolbarContent {
             .help(sidebarVisible ? "Hide Explorer" : "Show Explorer")
         }
         ToolbarItemGroup(placement: .principal) {
-            Button { app.runSimulation() } label: { Label("Run", systemImage: "play.fill") }
+            Button { app.runSimulation() } label: { Label("Run", systemImage: "play.fill").labelStyle(.titleAndIcon) }
                 .buttonStyle(.borderedProminent).tint(.green).disabled(app.isBusy).help("Run Simulation (⌘R)")
-            Button { app.stopProcess() } label: { Label("Stop", systemImage: "stop.fill") }.disabled(!app.isBusy).help("Stop (⌘.)")
-            Button { app.openWaveform() } label: { Label("Waveform", systemImage: "waveform") }
+            Button { app.stopProcess() } label: { Label("Stop", systemImage: "stop.fill").labelStyle(.titleAndIcon) }.disabled(!app.isBusy).help("Stop (⌘.)")
+            Button { app.openWaveform() } label: { Label("Waveform", systemImage: "waveform").labelStyle(.titleAndIcon) }
                 .disabled(app.isOpeningWaveform).help("Open Waveform (⇧⌘W)")
-            Button { app.cleanProjectArtifacts() } label: { Label("Clean", systemImage: "sparkles") }
+            Button { app.cleanProjectArtifacts() } label: { Label("Clean", systemImage: "sparkles").labelStyle(.titleAndIcon) }
                 .disabled(!app.canCleanSimulationFiles)
                 .help("Remove simulation build and waveform files (review project outputs first)")
         }
@@ -50,8 +50,11 @@ struct StatusBar: View {
             switch state {
             case .busy:
                 ProgressView().controlSize(.small)
-                Text(app.isOpeningWaveform ? "Opening waveform…" :
-                     app.statusText == "Ready" ? "Working…" : app.statusText)
+                if let owner = app.runningActivity, owner !== app.activity {
+                    Text("Simulating \(owner.root?.lastPathComponent ?? "another project")…")
+                } else {
+                    Text(app.isOpeningWaveform ? "Opening waveform…" : app.statusText == "Ready" ? "Working…" : app.statusText)
+                }
             case .error:
                 Label("Error", systemImage: "xmark.octagon.fill").foregroundStyle(.red)
                 if app.statusText != "Ready" { Text(app.statusText).help(app.statusText) }
@@ -78,13 +81,16 @@ struct StatusBar: View {
             }
             Spacer(minLength: 8)
             if let tab = app.activeTab { EditorStatus(tab: tab).fixedSize(horizontal: true, vertical: false) }
-            if app.errorCount > 0 { Text("Errors: \(app.errorCount)").fixedSize().foregroundStyle(.red) }
+            if app.errorCount > 0 {
+                Button("\(app.errorCount) errors") { app.bottomTab = .problems; app.showBottomPanel = true }
+                    .buttonStyle(.plain).fixedSize().foregroundStyle(.red)
+            }
         }
         .lineLimit(1)
         .font(.caption).padding(.horizontal, 12)
         .frame(height: 24)
         .frame(maxWidth: .infinity)
-        .background(.bar)
+        .background(Color(nsColor: WorkspaceInk.chrome))
         .overlay(alignment: .top) { Divider() }
     }
 }
@@ -204,6 +210,23 @@ final class SidebarNativeHost: NSView {
               app.sheet == nil, app.alert == nil, !app.showPalette,
               ownsResponder(window.firstResponder) else { return event }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if (event.keyCode == 123 || event.keyCode == 124),
+           flags.intersection([.command, .control, .option, .shift]).isEmpty,
+           app.sidebarSelections.count == 1, let selected = app.sidebarSelections.first {
+            let right = event.keyCode == 124
+            let expanded = app.isSidebarDirectoryExpanded(selected)
+            if right != expanded, (try? selected.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                if !event.isARepeat { app.toggleSidebarDirectory(selected) }
+                return nil
+            }
+            if !right && !expanded {
+                let parent = selected.deletingLastPathComponent()
+                if app.isSidebarDirectoryExpanded(parent) {
+                    app.requestSidebarSelection([parent])
+                    return nil
+                }
+            }
+        }
         guard let command = SidebarKeyCommand.resolve(
             keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
             command: flags.contains(.command), option: flags.contains(.option),
@@ -237,19 +260,30 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("EXPLORER")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 14)
-                .frame(height: 32)
-                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 10) {
+                Text("EXPLORER").font(.caption.weight(.semibold))
+                    .tracking(0.7).foregroundStyle(Color(nsColor: WorkspaceInk.muted)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { app.openFolderPanel() } label: { Image(systemName: "folder.badge.plus") }
+                    .help("Open Folder (⇧⌘O)").accessibilityLabel("Open Folder")
+                Menu {
+                    Button("New Project…") { app.sheet = .newSimProject }
+                    Button("New Verilog File…") { app.promptNewFile(.verilog) }
+                    Button("New SystemVerilog File…") { app.promptNewFile(.systemVerilog) }
+                    Button("New Testbench…") { app.promptNewFile(.testbench) }
+                    Button("New Folder…") { app.promptNewFolder() }
+                    Button("Import Copies…") { app.importFiles() }
+                } label: { Image(systemName: "plus") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("New project or file")
+            }.buttonStyle(.borderless).padding(.horizontal, 14).frame(height: 32)
             Divider()
             if app.rootNodes.isEmpty {
                 emptySidebar
             } else {
                 projectList
             }
-        }
+        }.background(Color(nsColor: WorkspaceInk.sidebar))
     }
 
     private var emptySidebar: some View {
@@ -282,7 +316,7 @@ struct SidebarView: View {
                 projectSection(root)
             }
         }
-        .listStyle(.sidebar)
+        .listStyle(.sidebar).scrollContentBackground(.hidden)
     }
 
     private func projectSection(_ root: FileNode) -> some View {
@@ -302,11 +336,12 @@ struct SidebarView: View {
 
     private func projectHeader(_ root: FileNode) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "shippingbox.fill")
-                .foregroundStyle(.tint)
+            Image(systemName: "folder.fill")
+                .foregroundStyle(Color(nsColor: WorkspaceInk.accent))
 
             Text(root.name)
                 .fontWeight(.semibold)
+                .foregroundStyle(Color(nsColor: WorkspaceInk.source))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .help(root.url.path)
@@ -318,6 +353,10 @@ struct SidebarView: View {
                     app.promptNewFile(.verilog, in: root.url)
                 }
 
+                Button("New SystemVerilog File…") { app.promptNewFile(.systemVerilog, in: root.url) }
+                Button("New Testbench…") { app.promptNewFile(.testbench, in: root.url) }
+                Button("Import Copies…") { app.importFiles(into: root.url) }
+                Button("Open Terminal Here") { app.showTerminal(new: true, at: root.url) }
                 Button("New Folder…") {
                     app.promptNewFolder(in: root.url)
                 }
@@ -370,6 +409,12 @@ struct FileTreeRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.leading, CGFloat(depth) * 16)
+        .background {
+            if app.sidebarSelections.contains(node.url) {
+                RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: WorkspaceInk.selection))
+                    .padding(.horizontal, -6).padding(.vertical, -7)
+            }
+        }
         .contentShape(Rectangle())
     }
 }
@@ -383,8 +428,12 @@ struct FileRow: View {
             ? node.url
             : node.url.deletingLastPathComponent()
 
-        let row = Label(node.name, systemImage: node.icon)
-            .lineLimit(1)
+        let row = HStack(spacing: 7) {
+            Image(systemName: node.icon).frame(width: 16)
+                .foregroundStyle(Color(nsColor: node.isDirectory ? WorkspaceInk.accent : WorkspaceInk.identifier))
+            Text(node.name).foregroundStyle(Color(nsColor: WorkspaceInk.source)).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 0)
+        }.contentShape(Rectangle()).help(node.url.path)
             .contextMenu {
                 Button("New Verilog File…") {
                     app.promptNewFile(.verilog, in: directory)
@@ -520,7 +569,23 @@ struct TabItem: View {
         .background(active ? Color(nsColor: WorkspaceInk.canvas) : .clear)
         .overlay(alignment: .top) { if active { Rectangle().fill(Color(nsColor: WorkspaceInk.accent)).frame(height: 2) } }
         .onHover { hover = $0 }
+        .contentShape(Rectangle())
         .onTapGesture { app.activate(tab) }
+        .accessibilityAction(named: "Select tab") { app.activate(tab) }
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .contextMenu {
+            Button("Close Tab") { app.close(tab) }
+            Button("Close Other Tabs") {
+                let others = app.tabs.filter { $0 !== tab }
+                if app.confirmClosing(others, title: "Close Other Tabs?") {
+                    for other in others { app.close(other, force: true) }
+                }
+            }.disabled(app.tabs.count == 1)
+            Divider()
+            Button("Reveal in Explorer") { app.revealInExplorer(tab) }
+            Button("Reveal in Finder") { app.reveal(tab.url) }
+            Button("Open Terminal Here") { app.showTerminal(new: true, at: tab.url.deletingLastPathComponent()) }
+        }
         .help(tab.url.path)
     }
 }
@@ -536,6 +601,19 @@ struct EditorPane: View {
 
     @AppStorage("editorWrapLines") private var wrapsLines = true
     @AppStorage("editorFontSize") private var fontSize = 13.0
+    @AppStorage("editorFontName") private var fontName = ""
+    @AppStorage("editor.indentWidth") private var indentWidth = 4
+    @AppStorage("editor.useTabs") private var useTabs = false
+    @AppStorage("editor.smartIndent") private var smartIndent = true
+    @AppStorage("editor.completeBlocks") private var completeBlocks = true
+    @AppStorage("editor.closeBrackets") private var closeBrackets = true
+    @AppStorage("editor.lineNumbers") private var lineNumbers = true
+
+    private var selectedFont: NSFont {
+        let size = min(32, max(8, fontSize))
+        return NSFont(name: fontName, size: size).flatMap { $0.isFixedPitch ? $0 : nil }
+            ?? NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+    }
 
     @State private var findPresented = false
     @State private var findMode: EditorFindReplaceMode = .find
@@ -552,13 +630,22 @@ struct EditorPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if tab.externalConflict || tab.missingOnDisk {
+                HStack {
+                    Label(tab.missingOnDisk ? "File missing on disk" : "File changed on disk", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    if !tab.missingOnDisk { Button("Reload…") { app.reloadActiveFromDisk() } }
+                    Button("Save As…") { app.saveActiveAs() }
+                }.font(.callout).controlSize(.small).padding(.horizontal, 12).padding(.vertical, 5).background(.bar)
+            }
             if ["v", "sv", "vh", "svh"].contains(tab.url.pathExtension.lowercased()),
                !EditorRenderingBudget.allowsSyntaxHighlighting(utf16Length: tab.text.utf16.count) {
                 Text("Large document — syntax coloring and advanced lexical editing limited")
                     .font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(.bar)
+                    .background(Color(nsColor: WorkspaceInk.strip))
             }
             if findPresented {
                 EditorFindReplaceBar(
@@ -591,6 +678,9 @@ struct EditorPane: View {
                 focusRequest: app.editorFocusRequest,
                 isHDL: ["v", "sv", "vh", "svh"].contains(tab.url.pathExtension.lowercased()),
                 wrapsLines: wrapsLines,
+                indentation: .init(width: indentWidth, usesTabs: useTabs, smart: smartIndent, completeBlocks: completeBlocks),
+                closeBrackets: closeBrackets,
+                showLineNumbers: lineNumbers,
                 initialPosition: tab.initialPosition,
                 onCursor: { line, column in
                     if tab.cursorLine != line { tab.cursorLine = line }
@@ -601,10 +691,7 @@ struct EditorPane: View {
                 findCaseSensitive: findCaseSensitive,
                 findWholeWord: findWholeWord,
                 onFindStatus: { if matchStatus != $0 { matchStatus = $0 } },
-                font: NSFont.monospacedSystemFont(
-                    ofSize: fontSize,
-                    weight: .regular
-                )
+                font: selectedFont
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -622,8 +709,8 @@ struct WelcomeView: View {
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "waveform.path.ecg.rectangle").font(.system(size: 54, weight: .thin)).foregroundStyle(.tint)
-            Text("Verilog IDE").font(.largeTitle.weight(.semibold))
-            Text("Open a project, write the design and testbench, press ⌘R.").foregroundStyle(.secondary)
+            Text("VerilogIDE").font(.largeTitle.weight(.semibold))
+            Text("Open a design or testbench and press ⌘R to simulate.").foregroundStyle(.secondary)
             HStack {
                 Button("Open Folder…") { app.openFolderPanel() }.keyboardShortcut(.defaultAction)
                 Button("New Project…") { app.sheet = .newSimProject }
@@ -637,7 +724,7 @@ struct WelcomeView: View {
                     }
                 }
             }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(nsColor: .textBackgroundColor))
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(nsColor: WorkspaceInk.canvas))
     }
 }
 
@@ -659,7 +746,7 @@ struct PanelToolbar<Content: View>: View {
             }
         }
         .frame(height: 32)
-        .background(.bar)
+        .background(Color(nsColor: WorkspaceInk.strip))
     }
 }
 
@@ -711,7 +798,7 @@ struct BottomPanel: View {
                 Menu {
                     Button("Tool Output") { app.bottomTab = .output }
                     Button("Simulation History") { app.bottomTab = .history }
-                    Button("Find in Files") { app.bottomTab = .search }
+                    Button("Find in Files") { app.showProjectSearch() }
                 } label: {
                     HStack(spacing: 4) {
                         if [.output, .history, .search].contains(app.bottomTab) {
@@ -724,7 +811,7 @@ struct BottomPanel: View {
                 Button { app.clearCurrentBottomTab() } label: { Image(systemName: "eraser") }
                     .buttonStyle(.borderless).help("Clear current tab: \(app.bottomTab.title)")
                 Button { app.showBottomPanel = false } label: { Image(systemName: "chevron.down") }.buttonStyle(.borderless).help("Collapse panel")
-            }.padding(.horizontal, 8).frame(height: 32).background(.bar)
+            }.padding(.horizontal, 8).frame(height: 32).background(Color(nsColor: WorkspaceInk.strip))
             Divider()
             Group {
                 switch app.bottomTab {
@@ -744,7 +831,7 @@ struct BottomPanel: View {
             .clipped()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(Color(nsColor: WorkspaceInk.canvas))
     }
 }
 
@@ -766,6 +853,7 @@ struct ClearableLogPanel: View {
 }
 
 struct LogView: View {
+    @AppStorage("simulation.followLog") private var followLog = true
     let lines: [LogLine]
     var body: some View {
         ScrollViewReader { proxy in
@@ -779,8 +867,8 @@ struct LogView: View {
                 }.padding(8)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onAppear { proxy.scrollTo("log-bottom", anchor: .bottom) }
-            .onChange(of: lines.last?.id) { _, _ in proxy.scrollTo("log-bottom", anchor: .bottom) }
+            .onAppear { if followLog { proxy.scrollTo("log-bottom", anchor: .bottom) } }
+            .onChange(of: lines.last?.id) { _, _ in if followLog { proxy.scrollTo("log-bottom", anchor: .bottom) } }
         }
     }
     func color(_ k: LogLine.Kind) -> Color {
@@ -793,7 +881,7 @@ struct ProblemsPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             PanelToolbar {
-                Text("\(app.diagnostics.count) issue(s)").font(.caption).foregroundStyle(.secondary)
+                Text(app.diagnostics.count == 1 ? "1 issue" : "\(app.diagnostics.count) issues").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Clear") { app.diagnostics.removeAll() }.disabled(app.diagnostics.isEmpty).controlSize(.small)
             }
@@ -823,11 +911,21 @@ struct SimulationPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             PanelToolbar {
-                Image(systemName: app.isBusy && app.busyLabel == "Simulating" ? "hourglass" : "checkmark.circle").foregroundStyle(.secondary)
-                Text(app.statusText).font(.callout)
+                if app.isBusy && app.runningActivity === app.activity {
+                    ProgressView().controlSize(.small)
+                    Text(app.statusText).font(.callout)
+                } else if let summary = app.activity.runSummary {
+                    let ok = app.activity.runSucceeded == true
+                    Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .foregroundStyle(ok ? Color.green : Color.orange)
+                    Text(summary).font(.callout).lineLimit(1).help(summary)
+                } else {
+                    Label("Simulation", systemImage: "play.rectangle").font(.callout)
+                }
                 Spacer()
                 if let v = app.lastVCD { Text((app.waveformIsPrevious ? "Previous · " : "") + "\(v.url.lastPathComponent) · \(v.variables.count) signals · \(ByteCountFormatter.string(fromByteCount: Int64(v.bytes), countStyle: .file))").font(.caption).foregroundStyle(.secondary)
-                    Button("Open in GTKWave") { app.openWaveform() }.controlSize(.small) }
+                    Button("Trace") { app.activity.previewSignals = true; app.bottomTab = .signals }.controlSize(.small)
+                    Button("GTKWave") { app.openWaveform() }.controlSize(.small).disabled(app.isOpeningWaveform) }
                 Button("Copy All") {
                     let content = (app.logs[.sim] ?? [])
                         .map(\.text)
@@ -847,7 +945,9 @@ struct SimulationPanel: View {
                 .disabled((app.logs[.sim] ?? []).isEmpty)
             }
             Divider()
-            LogView(lines: app.logs[.sim] ?? [])
+            if (app.logs[.sim] ?? []).isEmpty {
+                PanelEmptyState(title: "No Simulation Output", icon: "play.rectangle", description: "Select a Verilog or SystemVerilog file and press ⌘R.")
+            } else { LogView(lines: app.logs[.sim] ?? []) }
         }
     }
 }
@@ -988,20 +1088,51 @@ struct HistoryPanel: View {
 
 struct SearchPanel: View {
     @EnvironmentObject var app: AppState
-    @State private var query = ""
+    @FocusState private var focused: Bool
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                TextField("Find in files", text: $query).textFieldStyle(.roundedBorder).onSubmit { app.searchProject(query) }
-                    .onChange(of: query) { _, _ in app.invalidateProjectSearch() }
-                Button("Find") { app.searchProject(query) }.controlSize(.small)
-            }.padding(.horizontal, 10).frame(height: 32).background(.bar)
+                TextField("Find in \(app.activeProjectRoot?.lastPathComponent ?? "files")", text: $app.projectQuery)
+                    .focused($focused).textFieldStyle(.roundedBorder)
+                    .onSubmit { app.searchProject(app.projectQuery) }
+                Toggle("Aa", isOn: $app.matchCase).help("Match case").accessibilityLabel("Match case")
+                Toggle("Whole identifier", isOn: $app.matchIdentifier)
+                if app.searching {
+                    ProgressView().controlSize(.small)
+                    Button("Cancel") { app.invalidateProjectSearch() }
+                } else {
+                    Button("Find") { app.searchProject(app.projectQuery) }
+                        .disabled(app.projectQuery.isEmpty || app.activeProjectRoot == nil)
+                }
+            }.toggleStyle(.button).controlSize(.small).padding(.horizontal, 10).frame(height: 36).background(.bar)
             Divider()
-            List(app.searchResults) { h in
-                VStack(alignment: .leading) { Text(h.text).font(.system(.callout, design: .monospaced)).lineLimit(1)
-                    Text("\(h.url.lastPathComponent):\(h.line)").font(.caption).foregroundStyle(.secondary) }
-                    .contentShape(Rectangle()).onTapGesture { app.openFile(h.url, line: h.line) }
-            }.listStyle(.plain)
+            if !app.searchSummary.isEmpty {
+                Text(app.searchSummary).font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 4)
+            }
+            if app.searchResults.isEmpty && !app.searching {
+                PanelEmptyState(title: app.searchSummary.isEmpty ? "Find in Files" : "No Matches", icon: "magnifyingglass",
+                    description: app.activeProjectRoot == nil ? "Open a project to search its files." : "Search includes unsaved edits in this folder.")
+            } else {
+                List(app.searchResults) { hit in
+                    Button { app.openSearchHit(hit) } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(hit.text).font(.system(.callout, design: .monospaced)).lineLimit(1)
+                            let path = app.activeProjectRoot.map { relativePath(hit.url, to: $0) } ?? hit.url.path
+                            Text("\(path):\(hit.line)").font(.caption).foregroundStyle(.secondary)
+                        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain).help(hit.url.path)
+                }.listStyle(.plain)
+            }
+        }
+        .onChange(of: app.projectQuery) { _, _ in app.invalidateProjectSearch() }
+        .onChange(of: app.matchCase) { _, _ in app.invalidateProjectSearch() }
+        .onChange(of: app.matchIdentifier) { _, _ in app.invalidateProjectSearch() }
+        .task(id: app.searchFocus) {
+            // Wait until the newly presented panel has joined the window's key loop.
+            await Task.yield()
+            if !Task.isCancelled && !app.showPalette { focused = true }
         }
     }
 }
@@ -1009,23 +1140,56 @@ struct SearchPanel: View {
 struct CommandPalette: View {
     @EnvironmentObject var app: AppState
     @State private var query = ""
+    @State private var index = 0
     @FocusState private var focused: Bool
-    var filtered: [PaletteCommand] { query.isEmpty ? app.paletteCommands : app.paletteCommands.filter { $0.title.localizedCaseInsensitiveContains(query) } }
+    private var filtered: [PaletteCommand] {
+        app.paletteCommands.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
+    }
+
+    private func run(_ command: PaletteCommand) {
+        app.showPalette = false
+        DispatchQueue.main.async { command.action() }
+    }
+
     var body: some View {
+        let items = filtered
         VStack(spacing: 0) {
-            TextField("Type a command", text: $query).textFieldStyle(.plain).font(.title3).padding(12).focused($focused)
-                .onSubmit { if let c = filtered.first { app.showPalette = false; c.action() } }
-                .onExitCommand { app.showPalette = false }
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Type a command", text: $query).textFieldStyle(.plain).font(.title3).focused($focused)
+                    .onSubmit { if items.indices.contains(index) { run(items[index]) } }
+                    .onExitCommand { app.showPalette = false }
+                    .onChange(of: query) { _, _ in index = 0 }
+                    .onKeyPress(.upArrow) { index = max(0, index - 1); return .handled }
+                    .onKeyPress(.downArrow) { index = max(0, min(index + 1, items.count - 1)); return .handled }
+                Button { app.showPalette = false } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain).accessibilityLabel("Close palette")
+            }.padding(12)
             Divider()
-            ScrollView { VStack(spacing: 0) {
-                ForEach(filtered) { c in
-                    HStack { Text(c.title); Spacer(); Text(c.shortcut).foregroundStyle(.secondary).font(.caption) }
-                        .padding(.horizontal, 12).padding(.vertical, 6).contentShape(Rectangle()).onTapGesture { app.showPalette = false; c.action() }
-                }
-            } }.frame(maxHeight: 280)
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(spacing: 1) {
+                        if items.isEmpty { Text("No matching commands").foregroundStyle(.secondary).padding() }
+                        ForEach(Array(items.enumerated()), id: \.element.title) { i, command in
+                            Button { run(command) } label: {
+                                HStack {
+                                    Text(command.title)
+                                    Spacer()
+                                    Text(command.shortcut).foregroundStyle(.secondary).font(.caption)
+                                }.padding(.horizontal, 10).padding(.vertical, 6)
+                                    .background(i == index ? Color.accentColor.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                                    .contentShape(Rectangle())
+                            }.id(i).buttonStyle(.plain).accessibilityAddTraits(i == index ? .isSelected : [])
+                        }
+                    }.padding(6)
+                }.frame(maxHeight: 280).onChange(of: index) { _, next in reader.scrollTo(next) }
+            }
         }
         .frame(width: 520).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(.separator)).shadow(radius: 24)
-        .onAppear { focused = true; query = "" }
+        .task {
+            await Task.yield()
+            if !Task.isCancelled { focused = true }
+        }
     }
 }

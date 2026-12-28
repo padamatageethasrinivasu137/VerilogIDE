@@ -25,7 +25,12 @@ enum BottomTab: String, CaseIterable, Identifiable {
 
 enum LogChannel: String { case sim, output, synthesis, implementation, bitstream, hardware }
 
-struct JumpRequest: Equatable { let url: URL; let line: Int; let token = UUID() }
+struct JumpRequest: Equatable {
+    let url: URL
+    let line: Int
+    var match: NSRange? = nil
+    let token = UUID()
+}
 
 typealias SearchHit = ProjectSearch.Hit
 

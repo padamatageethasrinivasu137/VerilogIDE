@@ -9,6 +9,7 @@ import VerilogIDECore
 @MainActor
 final class AppState: ObservableObject {
     // Workspace
+    weak var workspaceWindow: NSWindow?
     @Published var roots: [URL] = []
     @Published var rootNodes: [FileNode] = []
     @Published var selection: URL? {
@@ -67,6 +68,8 @@ final class AppState: ObservableObject {
     @Published var searchResults: [SearchHit] = []
     private var projectSearchGeneration = UUID()
     private var searchTask: Task<ProjectSearch.Result, Never>?
+    private var searchRoot: URL?
+    @Published var searchFocus = UUID()
     @Published var projectQuery = ""
     @Published var matchCase = false
     @Published var matchIdentifier = false
@@ -86,7 +89,9 @@ final class AppState: ObservableObject {
     private let recoveryStore: DocumentRecoveryStore?
     private static var defaultRecovery: DocumentRecoveryStore? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first.map {
-            DocumentRecoveryStore(directory: $0.appendingPathComponent("VerilogIDE/DocumentRecovery", isDirectory: true))
+            let folder = Bundle.main.bundleIdentifier == "dev.local.VerilogIDE.Acceptance"
+                ? "VerilogIDE.Acceptance" : "VerilogIDE"
+            return DocumentRecoveryStore(directory: $0.appendingPathComponent(folder + "/DocumentRecovery", isDirectory: true))
         }
     }
     private var pendingRecovery: [UUID: DispatchWorkItem] = [:]
@@ -329,7 +334,7 @@ final class AppState: ObservableObject {
     }
 
     func refreshProject() {
-        invalidateProjectSearch()
+        if activeProjectRoot?.path != searchRoot?.path { invalidateProjectSearch() }
         // Legacy FPGA data stays on disk, but is not loaded or activated in v1.
         fpgaConfig = nil
         pinDB = nil
@@ -356,6 +361,11 @@ final class AppState: ObservableObject {
     }
 
     private func persistRoots() { UserDefaults.standard.set(roots.map { $0.path }, forKey: "workspaces") }
+
+    func clearRecentFolders() {
+        recentProjects = []
+        UserDefaults.standard.removeObject(forKey: "recentProjects")
+    }
 
     func addRoot(_ url: URL) {
         let u = url.resolvingSymlinksInPath().standardizedFileURL
@@ -1404,6 +1414,7 @@ final class AppState: ObservableObject {
     func invalidateProjectSearch() {
         searchTask?.cancel()
         searchTask = nil
+        searchRoot = nil
         projectSearchGeneration = UUID()
         searchResults = []
         searching = false
@@ -1422,9 +1433,31 @@ final class AppState: ObservableObject {
         })
     }
 
+    func showProjectSearch() {
+        bottomTab = .search
+        showBottomPanel = true
+        searchFocus = UUID()
+    }
+
+    func openSearchHit(_ hit: SearchHit) {
+        guard let root = activeProjectRoot, DocumentSafety.contains(root, hit.url) else { return }
+        openFile(hit.url, line: hit.line)
+        guard let tab = activeTab, tab.physicalURL.path == hit.url.resolvingSymlinksInPath().path else { return }
+        let line = EditorLineMap(tab.text).range(forLine: hit.line)
+        let row = (tab.text as NSString).substring(with: line)
+        let first = EditorSearch(row, query: projectQuery, caseSensitive: matchCase,
+                                 wholeWord: matchIdentifier, limit: 1).ranges.first
+        if let first, first == hit.match {
+            jump = JumpRequest(url: tab.url, line: hit.line, match: first)
+        } else {
+            statusText = "The match changed. Search again for current results."
+        }
+    }
+
     func searchProject(_ q: String) {
         invalidateProjectSearch()
         guard !q.isEmpty, let root = activeProjectRoot else { return }
+        searchRoot = root
         let generation = projectSearchGeneration
         let buffers = tabs.reduce(into: [URL: String]()) { $0[$1.url] = $1.text }
         let sensitive = matchCase, whole = matchIdentifier
@@ -1439,27 +1472,44 @@ final class AppState: ObservableObject {
             searching = false
             searchTask = nil
             searchResults = result.hits
-            searchSummary = "\(result.hits.count) matching lines" + (result.truncated ? " · limited results" : "")
+            searchSummary = (result.hits.count == 1 ? "1 matching line" : "\(result.hits.count) matching lines") + (result.truncated ? " · limited results" : "")
                 + (result.skipped > 0 ? " · skipped \(result.skipped) unreadable or large files" : "")
         }
     }
 
     // MARK: Command palette
     var paletteCommands: [PaletteCommand] {
-        [PaletteCommand(title: "Go to Line…", shortcut: "") { self.promptGoToLine() },
-         PaletteCommand(title: "Run Simulation", shortcut: "⌘R") { self.runSimulation() },
-         PaletteCommand(title: "Stop Process", shortcut: "⌘.") { self.stopProcess() },
-         PaletteCommand(title: "Open Waveform", shortcut: "⇧⌘W") { self.openWaveform() },
-         PaletteCommand(title: "Clean Simulation Files", shortcut: "") { self.cleanProjectArtifacts() },
-         PaletteCommand(title: "Simulation History", shortcut: "") { self.bottomTab = .history; self.showBottomPanel = true },
-         PaletteCommand(title: "Find in Files", shortcut: "⇧⌘F") { self.bottomTab = .search; self.showBottomPanel = true },
-         PaletteCommand(title: "New Verilog File…", shortcut: "⌘N") { self.promptNewFile(.verilog) },
-         PaletteCommand(title: "New Testbench…", shortcut: "") { self.promptNewFile(.testbench) },
-         PaletteCommand(title: "Open Folder…", shortcut: "⇧⌘O") { self.openFolderPanel() },
-         PaletteCommand(title: "New Project…", shortcut: "") { self.sheet = .newSimProject },
-         PaletteCommand(title: "Toolchain Manager…", shortcut: "") { self.sheet = .toolchain },
-         PaletteCommand(title: "New Terminal", shortcut: "⌃⇧`") { self.showTerminal(new: true) },
-         PaletteCommand(title: "Toggle Bottom Panel", shortcut: "⌘J") { self.showBottomPanel.toggle() }]
+        var items: [PaletteCommand] = []
+        func add(_ title: String, _ shortcut: String = "", _ action: @escaping () -> Void) {
+            items.append(PaletteCommand(title: title, shortcut: shortcut, action: action))
+        }
+        if isBusy { add("Stop Process", "⌘.") { self.stopProcess() } }
+        else if activeTab != nil { add("Run Simulation", "⌘R") { self.runSimulation() } }
+        if activeTab != nil {
+            add("Go to Line…", "⌥⌘L") { self.promptGoToLine() }
+            add("Save", "⌘S") { self.saveActive() }
+            add("Save As…", "⌥⇧⌘S") { self.saveActiveAs() }
+        }
+        if !isOpeningWaveform {
+            add("Open Waveform in GTKWave", "⇧⌘W") { self.openWaveform() }
+            add("Inspect VCD in Signals…") { self.openWaveform(inspectOnly: true, chooseFile: true) }
+        }
+        if canCleanSimulationFiles { add("Clean Simulation Files") { self.cleanProjectArtifacts() } }
+        if activeProjectRoot != nil { add("Find in Files", "⇧⌘F") { self.showProjectSearch() } }
+        for tab in [BottomTab.problems, .simulation, .signals, .history, .output] {
+            let name = tab == .history ? "Simulation History" : tab == .output ? "Tool Output" : tab.title
+            add("Show " + name) { self.bottomTab = tab; self.showBottomPanel = true }
+        }
+        add("New Verilog File…", "⌘N") { self.promptNewFile(.verilog) }
+        add("New SystemVerilog File…") { self.promptNewFile(.systemVerilog) }
+        add("New Testbench…") { self.promptNewFile(.testbench) }
+        add("Open File…", "⌘O") { self.openFilePanel() }
+        add("Open Folder…", "⇧⌘O") { self.openFolderPanel() }
+        add("New Project…") { self.sheet = .newSimProject }
+        add("Toolchain Manager…") { self.sheet = .toolchain }
+        add("New Terminal", "⌘T") { self.showTerminal(new: true) }
+        add("Toggle Bottom Panel", "⌘J") { self.showBottomPanel.toggle() }
+        return items
     }
 
     func showTerminal(new: Bool = false, at dir: URL? = nil) {

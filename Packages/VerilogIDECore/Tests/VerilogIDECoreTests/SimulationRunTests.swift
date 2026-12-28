@@ -324,4 +324,117 @@ final class SimulationRunTests: XCTestCase {
         XCTAssertLessThan(result.stdout.utf8.count, 1100)
         XCTAssertTrue(result.stderr.contains("42"))
     }
+
+    func testRuntimePlusargsDumpDefaultsLanguageModesAndTimeouts() async throws {
+        let suite = "VerilogIDE.tests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let source = """
+        module top_tb;
+          integer seed;
+          initial begin
+            if (!$value$plusargs("SEED=%d",seed)) seed = -1;
+            $display("seed=%d", seed);
+            #2 seed = seed + 1;
+            #1 $finish;
+          end
+        endmodule
+        """
+        try Data(source.utf8).write(to: tb)
+        var settings = SimulationPreferences()
+        settings.top = "top_tb"
+        settings.missingDump = .generateWrapper
+        settings.runtimeArguments = #"+SEED=42 "+MESSAGE=two words""#
+        settings.timeout = 25
+        settings.compileTimeout = 15
+        settings.retainRecentBuilds = true
+        settings.recentBuildLimit = 3
+        try settings.save(for: nil, defaults: defaults)
+        XCTAssertNil(SimulationPreferences.load(for: root, defaults: defaults).retainRecentBuilds)
+        XCTAssertFalse(SimulationPreferences.overrides(root, defaults: defaults))
+        try settings.save(for: root, defaults: defaults)
+        XCTAssertTrue(SimulationPreferences.overrides(root, defaults: defaults))
+        let saved = SimulationPreferences.load(for: root, defaults: defaults)
+        XCTAssertEqual(saved, settings)
+        XCTAssertEqual(saved.buildLimit, 3)
+        let index = SourceIndex.build(root: root)
+        for mode in ["2001", "2005", "2005-sv", "2009", "2012"] {
+            var options = try saved.options()
+            options.languageStandard = mode
+            let plan = try manager.plan(index: index, projectRoot: root, options: options)
+            XCTAssertEqual(plan.compileTimeout, 15)
+            XCTAssertEqual(plan.timeout, 25)
+            XCTAssertEqual(Array(plan.runArguments.suffix(2)), ["+SEED=42", "+MESSAGE=two words"])
+            let result = try await run(plan)
+            let vcd = try XCTUnwrap(result.vcd, "\(mode) \(result.vcdProblem ?? result.summary)")
+            let seed = try XCTUnwrap(vcd.variables.first { $0.name == "seed" })
+            XCTAssertEqual(vcd.trace.value(of: seed, at: 0).flatMap { Int($0, radix: 2) }, 42)
+            XCTAssertEqual(vcd.trace.value(of: seed, at: 2).flatMap { Int($0, radix: 2) }, 43)
+        }
+        for bad in ["-v", "SEED=23", "+", "+SEED=12 -V"] {
+            var invalid = settings
+            invalid.runtimeArguments = bad
+            XCTAssertThrowsError(try invalid.options())
+        }
+        settings.compileTimeout = 0
+        XCTAssertThrowsError(try settings.options())
+        settings.compileTimeout = nil
+        settings.waveformDirectory = "../elsewhere"
+        XCTAssertThrowsError(try settings.save(for: root, defaults: defaults))
+        XCTAssertEqual(SimulationPreferences.load(for: root, defaults: defaults), saved)
+    }
+
+    func testEditorIndentationSettingsAndLegacyPreferences() throws {
+        let block = "module m;\r\n  initial begin"
+        func enter(_ options: HDLEditing.Indentation) -> String? {
+            HDLEditing.newline(source: block, selection: NSRange(location: block.utf16.count, length: 0),
+                               isHDL: true, indentation: options)?.replacement
+        }
+        XCTAssertEqual(enter(.init(width: 2)), "\r\n    \r\n  end")
+        XCTAssertEqual(enter(.init(usesTabs: true)), "\r\n  \t\r\n  end")
+        XCTAssertEqual(enter(.init(width: 8, completeBlocks: false)), "\r\n          ")
+        XCTAssertEqual(enter(.init(smart: false)), "\r\n  ")
+        let source = "    a\r\n  b"
+        let out = HDLEditing.lineEdit(.outdent, source: source, selection: .init(location: 0, length: source.utf16.count),
+                                     indentation: .init(width: 2))
+        XCTAssertEqual(out?.replacement, "  a\r\nb")
+        let old = #"{"top":"dut_tb","flags":"","includes":"","defines":"","sources":"","language":"2012","waveformDirectory":"simulation","timeout":60,"retainRecentBuilds":true}"#
+        let restored = try JSONDecoder().decode(SimulationPreferences.self, from: Data(old.utf8))
+        XCTAssertEqual(restored.buildLimit, 10)
+        XCTAssertEqual(try restored.options().compileTimeout, 120)
+        XCTAssertEqual(try restored.options().dumpPolicy, .ask)
+        XCTAssertTrue(try restored.options().plusargs.isEmpty)
+    }
+
+    func testRuntimeFailureWithZeroExitAndPackageOrder() async throws {
+        let ok = try await run(plan(body: #"$display("PASS: 0 errors, no assertion failures"); #2 $finish;"#))
+        XCTAssertTrue(ok.success)
+        let url = try XCTUnwrap(ok.vcd?.url)
+        let bytes = try Data(contentsOf: url)
+        let failed = try await run(plan(body: #"#1 $error("wrong sum"); #12 $finish;"#))
+        XCTAssertFalse(failed.success)
+        XCTAssertEqual(failed.runExitCode, 0)
+        XCTAssertEqual(failed.failureMarkers, 1)
+        XCTAssertEqual(failed.diagnostics.last?.line, 1)
+        XCTAssertEqual(failed.diagnostics.last?.message, "wrong sum")
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+        let marker = try await run(plan(body: #"$display("FAIL: invalid cycle"); $finish;"#))
+        XCTAssertFalse(marker.success)
+        try Data("package base; parameter N=3; endpackage".utf8).write(to: root.appendingPathComponent("z.sv"))
+        try Data("package calc; parameter M=base::N+1; endpackage".utf8).write(to: root.appendingPathComponent("a.sv"))
+        let dependent = try plan(body: #"if (calc::M != 4) $fatal; #2 $finish;"#)
+        XCTAssertEqual(dependent.sourceFiles.map(\.lastPathComponent), ["z.sv", "a.sv", "top_tb.sv"])
+        let result = try await run(dependent)
+        XCTAssertTrue(result.success, result.summary)
+    }
+
+    func testIncompleteAndQuotedModuleDeclarations() {
+        XCTAssertTrue(VerilogParser.parse(text: "module endmodule", url: tb).modules.isEmpty)
+        let src = "// test\r\nmodule/* gap */m; initial $display(\"endmodule module fake; $dumpfile\"); endmodule"
+        let modules = VerilogParser.parse(text: src, url: tb).modules
+        XCTAssertEqual(modules.map(\.name), ["m"])
+        XCTAssertEqual(modules.first?.line, 2)
+        XCTAssertEqual(modules.first?.hasDumpfile, false)
+        XCTAssertNil(VerilogParser.width(of: "[-9223372036854775808:0]"))
+    }
 }

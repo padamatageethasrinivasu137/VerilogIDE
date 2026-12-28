@@ -38,6 +38,7 @@ public struct ParsedFile: Sendable {
     public var modules: [VerilogModule]
     public var packages: [String]
     public var includes: [String]
+    public var packageReferences = Set<String>()
 }
 
 public enum VerilogParser {
@@ -56,12 +57,13 @@ public enum VerilogParser {
                     else if d == 0x22 || d == 0x0A { break }
                 }
             } else if c == 0x2F, i + 1 < n, b[i + 1] == 0x2F {
-                while i < n, b[i] != 0x0A { i += 1 }
+                while i < n, b[i] != 0x0A, b[i] != 0x0D { i += 1 }
             } else if c == 0x2F, i + 1 < n, b[i + 1] == 0x2A {
+                out.append(32)
                 i += 2
                 while i < n {
                     if b[i] == 0x2A, i + 1 < n, b[i + 1] == 0x2F { i += 2; break }
-                    if b[i] == 0x0A { out.append(0x0A) }
+                    if b[i] == 0x0A || b[i] == 0x0D { out.append(b[i]) }
                     i += 1
                 }
             } else { out.append(c); i += 1 }
@@ -106,7 +108,8 @@ public enum VerilogParser {
     static func width(of range: String?) -> Int? {
         guard let range, let m = regexMatches(#"\[\s*(-?\d+)\s*:\s*(-?\d+)\s*\]"#, in: range, options: []).first,
               let a = Int(m[1]), let b = Int(m[2]) else { return nil }
-        return abs(a - b) + 1
+        let (distance, overflow) = max(a, b).subtractingReportingOverflow(min(a, b))
+        return overflow || distance == Int.max ? nil : distance + 1
     }
 
     static func parsePorts(header: String, body: String) -> [VerilogPort] {
@@ -141,19 +144,31 @@ public enum VerilogParser {
         return ports
     }
 
+    private static let strings = try! NSRegularExpression(pattern: #""(?:\\.|[^"\\\r\n])*"?"#)
+    static func maskingStrings(_ text: String) -> String {
+        let result = NSMutableString(string: text)
+        for match in strings.matches(in: text, range: NSRange(location: 0, length: result.length)).reversed() {
+            result.replaceCharacters(in: match.range, with: String(repeating: " ", count: match.range.length))
+        }
+        return result as String
+    }
+
     public static func parse(text: String, url: URL) -> ParsedFile {
         let clean = stripComments(text)
+        let code = maskingStrings(clean)
+        let map = EditorLineMap(clean)
         let ns = clean as NSString
         let full = NSRange(location: 0, length: ns.length)
         var modules: [VerilogModule] = []
         if let headRe = try? NSRegularExpression(pattern: #"\b(?:macromodule|module)\s+(?:automatic\s+|static\s+)?([A-Za-z_][A-Za-z0-9_$]*)"#),
            let endRe = try? NSRegularExpression(pattern: #"\bendmodule\b"#) {
-            let heads = headRe.matches(in: clean, range: full)
-            let ends = endRe.matches(in: clean, range: full)
+            let heads = headRe.matches(in: code, range: full)
+            let ends = endRe.matches(in: code, range: full)
             for h in heads {
                 guard let e = ends.first(where: { $0.range.location > h.range.location }) else { continue }
                 let nameRange = h.range(at: 1)
                 let innerStart = NSMaxRange(nameRange)
+                guard e.range.location >= innerStart else { continue }
                 let inner = ns.substring(with: NSRange(location: innerStart, length: e.range.location - innerStart))
                 let chars = Array(inner)
                 var depth = 0, headerEnd = chars.count
@@ -163,20 +178,22 @@ public enum VerilogParser {
                 }
                 let header = String(chars[0..<headerEnd])
                 let body = headerEnd + 1 <= chars.count ? String(chars[min(headerEnd + 1, chars.count)...]) : ""
-                let line = ns.substring(to: h.range.location).reduce(1) { $1 == "\n" ? $0 + 1 : $0 }
+                let line = map.position(at: h.range.location).line
+                let masked = maskingStrings(body)
                 let dump = regexMatches(#"\$dumpfile\s*\(\s*"([^"]*)""#, in: body, options: []).first?[1]
-                let pkgs = Set(regexMatches(#"\b([A-Za-z_]\w*)::"#, in: body, options: []).map { $0[1] })
+                let pkgs = Set(regexMatches(#"\b([A-Za-z_]\w*)::"#, in: maskingStrings(inner), options: []).map { $0[1] })
                 modules.append(VerilogModule(
                     name: ns.substring(with: nameRange), file: url, line: line,
                     ports: parsePorts(header: header, body: body), body: body,
-                    hasInitial: body.range(of: #"\binitial\b"#, options: .regularExpression) != nil,
-                    hasDumpfile: body.contains("$dumpfile"), hasDumpvars: body.contains("$dumpvars"),
-                    hasFinish: body.contains("$finish"), dumpfileName: dump, packageRefs: pkgs))
+                    hasInitial: masked.range(of: #"\binitial\b"#, options: .regularExpression) != nil,
+                    hasDumpfile: masked.contains("$dumpfile"), hasDumpvars: masked.contains("$dumpvars"),
+                    hasFinish: masked.contains("$finish"), dumpfileName: dump, packageRefs: pkgs))
             }
         }
-        let packages = regexMatches(#"\bpackage\s+([A-Za-z_]\w*)\s*;"#, in: clean, options: []).map { $0[1] }
+        let packages = regexMatches(#"\bpackage\s+([A-Za-z_]\w*)\s*;"#, in: code, options: []).map { $0[1] }
         let includes = regexMatches(#"`include\s+"([^"]+)""#, in: clean, options: []).map { $0[1] }
-        return ParsedFile(url: url, modules: modules, packages: packages, includes: includes)
+        let refs = Set(regexMatches(#"\b([A-Za-z_]\w*)::"#, in: code, options: []).map { $0[1] })
+        return ParsedFile(url: url, modules: modules, packages: packages, includes: includes, packageReferences: refs)
     }
 }
 
@@ -283,7 +300,7 @@ public struct SourceIndex: Sendable {
             if Task.isCancelled { return }
             var updated = f
             for i in updated.modules.indices {
-                let body = updated.modules[i].body
+                let body = VerilogParser.maskingStrings(updated.modules[i].body)
                 updated.modules[i].instantiated = names.filter { n in
                     n != updated.modules[i].name && body.contains(n) &&
                     body.range(of: "(?<![\\w$.`])\(NSRegularExpression.escapedPattern(for: n))\\s*(?:#\\s*\\([^;]*?\\))?\\s*[A-Za-z_]\\w*\\s*(?:\\[[^\\]]*\\])?\\s*\\(",
@@ -314,7 +331,22 @@ public struct SourceIndex: Sendable {
             queue += m.instantiated
             for p in m.packageRefs { if let pf = packageFiles[p] { fileSet.insert(pf) } }
         }
-        let pkgFiles = fileSet.filter { !(files[$0]?.packages.isEmpty ?? true) }.sorted { $0.path < $1.path }
+        // Dependencies of imported packages must precede their consumers.
+        var pkgFiles: [URL] = []
+        var seen = Set<URL>()
+        var stack = fileSet.sorted { $0.path > $1.path }.map { ($0, false) }
+        while let (url, exiting) = stack.popLast() {
+            guard let parsed = files[url] else { continue }
+            if exiting {
+                if !parsed.packages.isEmpty { pkgFiles.append(url) }
+                continue
+            }
+            guard seen.insert(url).inserted else { continue }
+            stack.append((url, true))
+            for name in parsed.packageReferences.sorted(by: >) {
+                if let dependency = packageFiles[name] { stack.append((dependency, false)) }
+            }
+        }
         let others = fileSet.subtracting(pkgFiles).sorted { $0.path < $1.path }
         let ordered = pkgFiles + others
         var dirs: [URL] = []

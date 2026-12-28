@@ -2,6 +2,32 @@ import AppKit
 import VerilogIDECore
 
 extension TerminalRegression {
+    static func exerciseProjects(scratch: URL) throws {
+        let samples = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("Samples/Exercises")
+        let app = AppState(recoveryDirectory: scratch.appendingPathComponent("ExerciseRecovery"))
+        for name in ["half_adder", "full_adder", "counter", "sequence_fsm", "alu"] {
+            let root = scratch.appendingPathComponent(name)
+            try FileManager.default.copyItem(at: samples.appendingPathComponent(name), to: root)
+            app.roots = [root]
+            app.refreshTrees()
+            app.openFile(root.appendingPathComponent("src/\(name).sv"))
+            app.runSimulation()
+            try wait("\(name) simulation completes") { !app.isBusy }
+            guard let info = app.lastVCD else {
+                print(app.statusText, app.alert?.message ?? "", app.sheet?.id ?? "")
+                for line in app.logs[.sim] ?? [] { print(line.text) }
+                throw Failure(check: "\(name) missing trace")
+            }
+            try check("\(name) design discovers testbench, passes and loads new signals",
+                      app.sheet == nil && app.history.count == 1 && app.history.first?.success == true &&
+                      app.errorCount == 0 && !app.waveformIsPrevious && !app.selectedSignals.isEmpty &&
+                      DocumentSafety.contains(root, info.url) && !info.variables.isEmpty &&
+                      info.endTime > 0 && info.trace.truncatedAt == nil &&
+                      app.logs[.sim]?.contains(where: { $0.text.contains("PASS \(name)") }) == true)
+        }
+    }
+
     static func projectSwitching(scratch: URL) throws {
         let workspace = try DocumentSafety.ensureSubdirectory("multi-root", in: scratch)
         let first = try ProjectTemplates.createSimulationProject(name: "first", in: workspace)
@@ -236,6 +262,30 @@ extension TerminalRegression {
         app.relocate(file, to: renamed)
         try check("case rename remaps dirty editor and recovery", design.url.path == renamed.path && design.isDirty &&
                   (try? store.read(design.id).path) == renamed.path && app.activeTab === design)
+        let nested = try DocumentSafety.ensureSubdirectory("moved", in: root)
+        let moved = nested.appendingPathComponent("Inner.v")
+        app.move([renamed], into: nested)
+        try check("moving a dirty document remaps its recovery and keeps disk bytes",
+                  design.url.path == moved.path && design.isDirty && app.activeTab === design &&
+                  (try? store.read(design.id).path) == moved.path &&
+                  (try? Data(contentsOf: moved)) == design.savedData)
+        app.move([moved], into: renamed.deletingLastPathComponent())
+        app.duplicate(renamed)
+        guard let copy = app.sidebarSelections.first, app.sidebarSelections.count == 1,
+              copy.path != renamed.path, DocumentSafety.contains(root, copy),
+              (try? Data(contentsOf: copy)) == design.savedData else {
+            throw Failure(check: "duplicate uses a new file with saved contents")
+        }
+        app.confirmDelete(copy, permanently: true)
+        guard let action = app.alert?.actions.first, action.title == "Delete Permanently" else {
+            throw Failure(check: "explicit confirmation for temporary duplicate")
+        }
+        app.alert = nil
+        action.handler()
+        try check("confirmed deletion of duplicate leaves dirty original intact",
+                  !FileManager.default.fileExists(atPath: copy.path) &&
+                  FileManager.default.fileExists(atPath: renamed.path) && design.isDirty &&
+                  app.activeTab === design && design.url.path == renamed.path)
         app.confirmDelete(renamed, permanently: true)
         let pending = app.alert?.actions.first?.handler
         design.text += "!"

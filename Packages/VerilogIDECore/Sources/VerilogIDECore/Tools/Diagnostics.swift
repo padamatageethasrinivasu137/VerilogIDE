@@ -46,6 +46,24 @@ public enum DiagnosticParser {
         return result
     }
 
+    /// Inspect complete captured lines. An Icarus $error may exit with status 0.
+    public static func parseRuntime(_ output: String, baseDir: URL) -> [Diagnostic] {
+        var issues = [Diagnostic]()
+        for line in output.split(whereSeparator: \.isNewline) {
+            let text = String(line.prefix(4096)).trimmingCharacters(in: .whitespaces)
+            guard let first = text.first, "EeFfAa".contains(first) else { continue }
+            guard text.range(of: #"(?i)^(?:error|fatal|fail(?:ed|ure)?|assertion failed)(?:\s*[:!]|$)"#,
+                             options: .regularExpression) != nil else { continue }
+            let match = regexMatches(#"^(?:ERROR|FATAL):\s+(.+?):(\d+):\s*(.*)$"#, in: text).first
+            let path = match.map { resolve($0[1], base: baseDir) } ?? ""
+            let message = match.flatMap { $0[3].isEmpty ? nil : $0[3] } ?? text
+            issues.append(Diagnostic(file: path, line: match.flatMap { Int($0[2]) } ?? 0,
+                                     severity: .error, message: message, source: "vvp"))
+            if issues.count >= 500 { break }
+        }
+        return issues
+    }
+
     /// `%Error: file.v:3:5: message` / `%Warning-UNUSED: file.v:3:5: message`
     public static func parseVerilator(_ output: String, baseDir: URL) -> [Diagnostic] {
         regexMatches(#"^%(Error|Warning)(?:-\w+)?:\s*(.+?):(\d+):(?:(\d+):)?\s*(.*)$"#, in: output).compactMap { m in

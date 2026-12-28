@@ -91,6 +91,7 @@ struct TerminalRegression {
             try legacySelection(scratch: root)
             try documentLifecycle(scratch: root)
             if CommandLine.arguments.contains("--editor-only") {
+                try exerciseProjects(scratch: root)
                 if ProcessInfo.processInfo.environment["CAPTURE_SAMPLE"] == "1" {
                     try captureSample(app, scratch: root)
                 }
@@ -237,6 +238,13 @@ struct TerminalRegression {
         window.title = "VerilogIDE terminal verification"
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: Host(manager: manager))
+        // This temporary foreground window has live shells. Keep incidental
+        // desktop typing out of the test PTYs. Assertions send input directly
+        // through the real views, including the shortcut routing checks below.
+        let inputGuard = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            event.window === window && !event.modifierFlags.contains(.command) ? nil : event
+        }
+        defer { if let inputGuard { NSEvent.removeMonitor(inputGuard) } }
         try activateHost(window)
         defer { window.close() }
         try wait("side-by-side shells") {

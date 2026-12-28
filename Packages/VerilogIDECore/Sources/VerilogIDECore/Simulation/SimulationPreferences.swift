@@ -11,6 +11,17 @@ public struct SimulationPreferences: Codable, Equatable, Sendable {
     public var waveformDirectory = "simulation"
     public var timeout = 60.0
     public var retainRecentBuilds: Bool?
+    // Optional additions preserve settings written by earlier builds.
+    public var recentBuildLimit: Int?
+    public var compileTimeout: Double?
+    public var runtimeArguments: String?
+    public var missingDump: DumpPolicy?
+
+    public var buildLimit: Int { min(100, max(1, recentBuildLimit ?? 10)) }
+
+    public static func overrides(_ root: URL, defaults: UserDefaults = .standard) -> Bool {
+        defaults.data(forKey: key(root)) != nil
+    }
 
     public init() {}
 
@@ -22,7 +33,10 @@ public struct SimulationPreferences: Codable, Equatable, Sendable {
     public static func load(for root: URL?, defaults: UserDefaults = .standard) -> Self {
         for key in [key(root), key(nil)] {
             if let data = defaults.data(forKey: key), let saved = try? JSONDecoder().decode(Self.self, from: data) {
-                return saved
+                var scoped = saved
+                // Pruning requires a deliberate choice in each project.
+                if key == Self.key(nil) { scoped.retainRecentBuilds = nil }
+                return scoped
             }
         }
         var legacy = Self()
@@ -34,7 +48,17 @@ public struct SimulationPreferences: Codable, Equatable, Sendable {
     }
 
     public func save(for root: URL?, defaults: UserDefaults = .standard) throws {
-        _ = try options()
+        let settings = try options()
+        if let root {
+            let folder = settings.waveformDir.hasPrefix("/") ? URL(fileURLWithPath: settings.waveformDir)
+                : root.appendingPathComponent(settings.waveformDir)
+            guard DocumentSafety.contains(root, folder),
+                  root.resolvingSymlinksInPath().path != folder.resolvingSymlinksInPath().path else {
+                throw SimulationError.ioError("Choose a waveform folder inside this project.")
+            }
+        } else if settings.waveformDir.hasPrefix("/") {
+            throw SimulationError.ioError("Use a relative waveform folder for project defaults.")
+        }
         defaults.set(try JSONEncoder().encode(self), forKey: Self.key(root))
     }
 
@@ -55,6 +79,10 @@ public struct SimulationPreferences: Codable, Equatable, Sendable {
             throw SimulationError.ioError("Check the waveform directory and timeout.")
         }
         result.timeoutSeconds = timeout
+        result.compileTimeout = compileTimeout ?? 120
+        result.plusargs = try Self.arguments(in: runtimeArguments ?? "")
+        result.dumpPolicy = missingDump ?? .ask
+        try result.validate()
         return result
     }
 
@@ -85,5 +113,36 @@ public struct SimulationPreferences: Codable, Equatable, Sendable {
         }
         if started { words.append(word) }
         return words
+    }
+}
+
+extension SimulationOptions {
+    func validate() throws {
+        guard ["2001", "2005", "2005-sv", "2009", "2012"].contains(languageStandard) else {
+            throw SimulationError.ioError("Choose a supported Icarus language standard.")
+        }
+        if let top = testbenchModule, !top.isEmpty,
+           top.range(of: #"^[A-Za-z_][A-Za-z0-9_$]*$"#, options: .regularExpression) == nil {
+            throw SimulationError.ioError("Enter the top module name without a path or file extension.")
+        }
+        guard [compileTimeout, timeoutSeconds].allSatisfy({ $0.isFinite && $0 > 0 && $0 <= 3600 }) else {
+            throw SimulationError.ioError("Compile and runtime limits must be positive and at most 3,600 seconds.")
+        }
+        guard !waveformDir.isEmpty, waveformDir != ".", !waveformDir.contains("\0"),
+              !waveformDir.split(separator: "/").contains("..") else {
+            throw SimulationError.ioError("Use a project subfolder without parent traversal for waveform output.")
+        }
+        guard plusargs.allSatisfy({ $0.hasPrefix("+") && $0.count > 1 && !$0.contains("\0") }) else {
+            throw SimulationError.ioError("Each runtime argument must start with +, such as +SEED=42.")
+        }
+        let managed = ["-o", "-f", "-c", "-s", "-M", "-N"]
+        guard !extraFlags.contains(where: { flag in managed.contains(where: { flag.hasPrefix($0) }) }),
+              !extraFlags.contains("--") else {
+            throw SimulationError.ioError("Use the top and ordered sources fields. Remove output paths, file lists and top overrides from flags.")
+        }
+        guard !(orderedSources + includeDirs + extraFlags).contains(where: { $0.isEmpty || $0.contains("\0") }),
+              defines.allSatisfy({ $0.range(of: #"^[A-Za-z_][A-Za-z0-9_$]*(?:=.*)?$"#, options: .regularExpression) != nil }) else {
+            throw SimulationError.ioError("Check for empty paths and enter defines as NAME or NAME=value.")
+        }
     }
 }

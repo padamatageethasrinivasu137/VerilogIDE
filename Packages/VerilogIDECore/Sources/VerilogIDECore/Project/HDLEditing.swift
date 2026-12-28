@@ -8,6 +8,21 @@ public enum HDLEditing {
         public let replacement: String
         public let selection: NSRange
     }
+    public struct Indentation: Equatable, Sendable {
+        public let width: Int
+        public let usesTabs: Bool
+        public let smart: Bool
+        public let completeBlocks: Bool
+
+        public init(width: Int = 4, usesTabs: Bool = false, smart: Bool = true, completeBlocks: Bool = true) {
+            self.width = min(8, max(1, width))
+            self.usesTabs = usesTabs
+            self.smart = smart
+            self.completeBlocks = completeBlocks
+        }
+
+        public var unit: String { usesTabs ? "\t" : String(repeating: " ", count: width) }
+    }
     public enum LineAction: Sendable { case indent, outdent, comment, duplicate, up, down }
     struct Token {
         let text: String
@@ -64,9 +79,9 @@ public enum HDLEditing {
     private static func leading(_ line: String) -> String {
         String(line.prefix { $0 == " " || $0 == "\t" })
     }
-    private static func dropIndent(_ line: String) -> String {
+    private static func dropIndent(_ line: String, width: Int) -> String {
         if line.hasPrefix("\t") { return String(line.dropFirst()) }
-        return String(line.dropFirst(min(4, line.prefix { $0 == " " }.count)))
+        return String(line.dropFirst(min(width, line.prefix { $0 == " " }.count)))
     }
     private struct Line {
         var body: String
@@ -88,7 +103,8 @@ public enum HDLEditing {
 
     /// Keeps line terminators in their original slots when moving lines,
     /// including a final unterminated line. All offsets are UTF-16.
-    public static func lineEdit(_ action: LineAction, source: String, selection: NSRange) -> Edit? {
+    public static func lineEdit(_ action: LineAction, source: String, selection: NSRange,
+                                indentation: Indentation = .init()) -> Edit? {
         let ns = source as NSString
         guard valid(selection, ns.length) else { return nil }
         let map = EditorLineMap(source)
@@ -99,7 +115,8 @@ public enum HDLEditing {
         var lines = (first...last).map { parts(ns.substring(with: map.range(forLine: $0))) }
         let old = ns.substring(with: block)
         if action == .indent && selection.length == 0 {
-            return Edit(range: selection, replacement: "    ", selection: NSRange(location: selection.location + 4, length: 0))
+            return Edit(range: selection, replacement: indentation.unit,
+                        selection: NSRange(location: selection.location + indentation.unit.utf16.count, length: 0))
         }
         if action == .duplicate {
             guard !old.isEmpty else { return nil }
@@ -132,8 +149,8 @@ public enum HDLEditing {
         let initialBody = lines[0].body
         for i in lines.indices {
             switch action {
-            case .indent: lines[i].body = "    " + lines[i].body
-            case .outdent: lines[i].body = dropIndent(lines[i].body)
+            case .indent: lines[i].body = indentation.unit + lines[i].body
+            case .outdent: lines[i].body = dropIndent(lines[i].body, width: indentation.width)
             case .comment:
                 let indent = leading(lines[i].body)
                 let body = lines[i].body.dropFirst(indent.count)
@@ -181,7 +198,8 @@ public enum HDLEditing {
     /// Return preserves the line ending, corrects leading closing-keyword
     /// indentation, and completes a newly opened block at EOF or directly
     /// before a distinct enclosing closer when no existing closer intervenes.
-    public static func newline(source: String, selection: NSRange, isHDL: Bool) -> Edit? {
+    public static func newline(source: String, selection: NSRange, isHDL: Bool,
+                               indentation: Indentation = .init()) -> Edit? {
         let ns = source as NSString
         guard valid(selection, ns.length) else { return nil }
         let map = EditorLineMap(source)
@@ -195,7 +213,7 @@ public enum HDLEditing {
             let value = ending + indent
             return Edit(range: selection, replacement: value, selection: NSRange(location: selection.location + value.utf16.count, length: 0))
         }
-        guard isHDL, selection.length == 0, ns.length <= limit,
+        guard isHDL, indentation.smart, selection.length == 0, ns.length <= limit,
               permitsSmartNewline(source, caret: selection.location) else { return simple() }
         let all = tokens(source)
         let before = all.filter { NSMaxRange($0.range) <= selection.location }
@@ -228,7 +246,7 @@ public enum HDLEditing {
             prior = token.text
         }
         let base = corrected ?? indent
-        var nextIndent = stack.last.map { $0.indent + "    " } ?? base
+        var nextIndent = stack.last.map { $0.indent + indentation.unit } ?? base
         // Unbraced control statements and case labels get one continuation
         // level. On the following ordinary statement the enclosing block
         // anchor naturally restores the previous indentation.
@@ -236,10 +254,10 @@ public enum HDLEditing {
         if let first = currentTokens.first, controls.contains(first),
            !currentTokens.contains("begin"), !currentTokens.contains(";"),
            currentTokens.last == ")" || currentTokens.count == 1 {
-            nextIndent = base + "    "
+            nextIndent = base + indentation.unit
         } else if stack.last?.close == "endcase", currentTokens.last == ":",
                   !currentTokens.contains("?") {
-            nextIndent = base + "    "
+            nextIndent = base + indentation.unit
         }
         let suffix = ns.substring(with: NSRange(location: selection.location, length: max(0, NSMaxRange(lineRange) - selection.location)))
         let trimmedSuffix = suffix.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -249,7 +267,7 @@ public enum HDLEditing {
             if top.delimiter, let firstAfter, top.accepts(firstAfter.text),
                firstAfter.range.location == selection.location {
                 insertion += ending + top.indent
-            } else if !top.delimiter, trimmedSuffix.isEmpty,
+            } else if indentation.completeBlocks, !top.delimiter, trimmedSuffix.isEmpty,
                       (selection.location == ns.length ||
                        (firstAfter.map { following in
                            !top.accepts(following.text) &&

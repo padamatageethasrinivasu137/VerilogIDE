@@ -50,8 +50,29 @@ extension TerminalRegression {
         let nativeLight = rgb(.textBackgroundColor, under: light)
         try check("light editor uses system background", !nativeLight.isEmpty &&
                   rgb(tv.backgroundColor, under: light) == nativeLight)
+        func luminance(_ color: NSColor, _ appearance: NSAppearance) -> Double {
+            let channels = rgb(color, under: appearance).map { Double($0) / 255 }
+            return zip(channels, [0.2126, 0.7152, 0.0722]).reduce(0) { result, component in
+                let (v, weight) = component
+                return result + weight * (v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4))
+            }
+        }
+        for appearance in [light, dark] {
+            let canvas = luminance(tv.backgroundColor, appearance)
+            let colors = [WorkspaceInk.keyword, WorkspaceInk.identifier, WorkspaceInk.typeName,
+                          WorkspaceInk.literal, WorkspaceInk.comment, WorkspaceInk.symbol,
+                          WorkspaceInk.directive, WorkspaceInk.number]
+            try check("syntax contrast at least 4.5:1 in \(appearance.name.rawValue)", colors.allSatisfy {
+                let value = luminance($0, appearance)
+                return (max(value, canvas) + 0.05) / (min(value, canvas) + 0.05) >= 4.5
+            })
+        }
         let tokens = VerilogSyntax.tokens(in: "module mux; endmodule")
         try check("dark HDL keyword", tokens.first.map { rgb($0.color, under: dark) } == [210, 155, 230])
+        let sv = "MODULE assign data = '1; // comment\rwire [7:0] MASK = 'hFF;"
+        let colored = VerilogSyntax.tokens(in: sv).map { (sv as NSString).substring(with: $0.range) }
+        try check("HDL syntax is case sensitive and supports unsized values",
+                  !colored.contains("MODULE") && ["assign", "'1", "wire", "'hFF"].allSatisfy(colored.contains))
         try check("panel order", BottomTab.workspaceTabs.map { $0.title } ==
                   ["Terminal", "Problems", "Simulation", "Signals"])
         try check("no smart quotes on focus", !tv.isAutomaticQuoteSubstitutionEnabled)
@@ -79,6 +100,31 @@ extension TerminalRegression {
         let replacement = "// “keep” ’"
         tv.insertText(replacement, replacementRange: NSRange(location: 0, length: 2))
         try check("multi-character insertion unchanged", document == replacement + String(original.dropFirst(2)) + input)
+        var configured = editor
+        configured.showLineNumbers = false
+        configured.indentation = .init(width: 2, usesTabs: true, completeBlocks: false)
+        configured.wrapsLines = false
+        configured.closeBrackets = false
+        let newEditor = CodeEditor(text: configured.$text, fontSize: .constant(17), findPresented: .constant(false),
+            findQuery: .constant(""), replacement: .constant(""), nextRevision: .constant(0), previousRevision: .constant(0),
+            replaceRevision: .constant(0), replaceAllRevision: .constant(0), jumpRequest: nil, wrapsLines: false,
+            indentation: configured.indentation, closeBrackets: false, showLineNumbers: false,
+            font: NSFont(name: "Menlo", size: 17) ?? .monospacedSystemFont(ofSize: 17, weight: .regular))
+        host.rootView = newEditor
+        try wait("live editor settings keep native view, document, wrapping and gutter") {
+            tv.font == newEditor.font && tv.textContainer?.widthTracksTextView == false
+                && sourceView(host) === tv && tv.string.utf8.elementsEqual(document.utf8)
+                && tv.enclosingScrollView?.superview?.subviews.compactMap { $0 as? EditorLineGutter }.first?.isHidden == true
+        }
+        tv.setSelectedRange(NSRange(location: document.utf16.count, length: 0))
+        tv.insertText("\ninitial begin", replacementRange: tv.selectedRange())
+        tv.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        try check("newlines honor tab indentation with block completion off", document.hasSuffix("initial begin\n\t"))
+        host.rootView = editor
+        try wait("restoring gutter and font preserves the editor") {
+            tv.font == editor.font && tv.textContainer?.widthTracksTextView == true && sourceView(host) === tv
+                && tv.enclosingScrollView?.superview?.subviews.compactMap { $0 as? EditorLineGutter }.first?.isHidden == false
+        }
     }
 }
 
@@ -190,5 +236,20 @@ extension TerminalRegression {
         try capture("sample-signals", width: 960, height: 600, appearance: .aqua)
         app.bottomTab = .simulation
         try capture("sample-simulation", width: 960, height: 600, appearance: .darkAqua)
+        for page in SettingsPage.allCases {
+            let settings = NSHostingView(rootView: SettingsView(initialPage: page).environmentObject(app))
+            window.contentView = settings
+            window.appearance = NSAppearance(named: page == .general || page == .simulation ? .aqua : .darkAqua)
+            window.setContentSize(NSSize(width: 650, height: 540))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.45))
+            if page == .tools { try wait("tool inventory completes", timeout: 40) { !app.refreshingTools && app.toolInfos.count == 4 } }
+            settings.layoutSubtreeIfNeeded()
+            settings.displayIfNeeded()
+            guard let rep = settings.bitmapImageRepForCachingDisplay(in: settings.bounds) else { throw Failure(check: "settings snapshot") }
+            settings.cacheDisplay(in: settings.bounds, to: rep)
+            guard let result = rep.representation(using: .png, properties: [:]) else { throw Failure(check: "settings PNG") }
+            try result.write(to: directory.appendingPathComponent("settings-\(page.rawValue).png"), options: .atomic)
+            try check("\(page.rawValue) settings at 650 × 540", settings.bounds.size == NSSize(width: 650, height: 540))
+        }
     }
 }

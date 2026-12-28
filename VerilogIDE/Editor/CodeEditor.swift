@@ -2,30 +2,41 @@ import SwiftUI
 import AppKit
 import VerilogIDECore
 
-/// Preserve native colors for light and increased-contrast appearances.
+/// Use native surfaces and high-contrast system colors, with dedicated ink for small HDL text.
 enum WorkspaceInk {
-    private static func adaptive(_ rgb: Int, fallback: NSColor) -> NSColor {
-        let dark = NSColor(srgbRed: CGFloat(rgb >> 16) / 255,
+    private static func ink(_ rgb: Int) -> NSColor {
+        NSColor(srgbRed: CGFloat(rgb >> 16) / 255,
                            green: CGFloat((rgb >> 8) & 255) / 255,
                            blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    }
+
+    private static func adaptive(_ rgb: Int, light: Int? = nil, fallback: NSColor) -> NSColor {
+        let dark = ink(rgb)
+        let normalLight = light.map(ink) ?? fallback
         return NSColor(name: nil) { appearance in
             let match = appearance.bestMatch(from: [.accessibilityHighContrastDarkAqua,
                 .accessibilityHighContrastAqua, .darkAqua, .aqua])
+            if match == .aqua { return normalLight }
             return match == .darkAqua ? dark : fallback
         }
     }
 
     static let canvas = adaptive(0x171B23, fallback: .textBackgroundColor)
+    static let sidebar = adaptive(0x1E252D, fallback: .windowBackgroundColor)
+    static let selection = adaptive(0x344E62, fallback: .unemphasizedSelectedContentBackgroundColor)
+    static let chrome = adaptive(0x282D33, fallback: .windowBackgroundColor)
     static let strip = adaptive(0x222932, fallback: .controlBackgroundColor)
     static let source = adaptive(0xC7CED8, fallback: .textColor)
     static let muted = adaptive(0x98A6B7, fallback: .secondaryLabelColor)
-    static let accent = adaptive(0x72B0F8, fallback: .systemBlue)
-    static let keyword = adaptive(0xD29BE6, fallback: .systemPink)
-    static let identifier = adaptive(0x94DDBB, fallback: .systemTeal)
-    static let number = adaptive(0x86BEFF, fallback: .systemBlue)
-    static let typeName = adaptive(0xE2B7FC, fallback: .systemPurple)
-    static let symbol = adaptive(0xB4BDFB, fallback: .systemIndigo)
-    static let literal = adaptive(0xFFAE98, fallback: .systemRed)
+    static let accent = adaptive(0x72B0F8, light: 0x165DA8, fallback: .textColor)
+    static let directive = adaptive(0xFFBD72, light: 0x874300, fallback: .textColor)
+    static let comment = adaptive(0x90BD98, light: 0x39623D, fallback: .textColor)
+    static let keyword = adaptive(0xD29BE6, light: 0x96246C, fallback: .textColor)
+    static let identifier = adaptive(0x94DDBB, light: 0x00665E, fallback: .textColor)
+    static let number = adaptive(0x86BEFF, light: 0x1558A5, fallback: .textColor)
+    static let typeName = adaptive(0xE2B7FC, light: 0x7036A8, fallback: .textColor)
+    static let symbol = adaptive(0xB4BDFB, light: 0x463B91, fallback: .textColor)
+    static let literal = adaptive(0xFFAE98, light: 0xA32D1D, fallback: .textColor)
 }
 
 enum VerilogSyntax {
@@ -71,7 +82,7 @@ enum VerilogSyntax {
     ]
 
     private static let tokenRegex = try! NSRegularExpression(
-        pattern: #"(?s)//[^\n]*|/\*.*?(?:\*/|$)|"(?:\\.|[^"\\])*"?|`[A-Za-z_]\w*|\$[A-Za-z_]\w*|\d+'[sS]?[bBoOdDhH][0-9a-fA-FxXzZ_?]+|\d[\d_]*(?:\.[\d_]+)?(?:[eE][+-]?\d+)?|[A-Za-z_][A-Za-z0-9_$]*|===|!==|==|!=|<=|>=|&&|\|\||<<|>>>|>>|\*\*|[+\-*/%&|^~!<>=?:]"#
+        pattern: #"(?s)//[^\r\n]*|/\*.*?(?:\*/|$)|"(?:\\.|[^"\\])*"?|`[A-Za-z_]\w*|\$[A-Za-z_]\w*|'[01xXzZ](?![A-Za-z0-9_$])|(?:\d[\d_]*)?'[sS]?[bBoOdDhH][0-9a-fA-FxXzZ_?]+|\d[\d_]*(?:\.[\d_]+)?(?:[eE][+-]?\d+)?|[A-Za-z_][A-Za-z0-9_$]*|===|!==|==|!=|<=|>=|&&|\|\||<<|>>>|>>|\*\*|[+\-*/%&|^~!<>=?:]"#
     )
 
     static func tokens(in source: String) -> [Token] {
@@ -88,23 +99,22 @@ enum VerilogSyntax {
 
             let range = match.range
             let value = ns.substring(with: range)
-            let lower = value.lowercased()
 
             let color: NSColor?
 
             if value.hasPrefix("//") || value.hasPrefix("/*") {
-                color = .systemGreen
+                color = WorkspaceInk.comment
             } else if value.hasPrefix("\"") {
                 color = WorkspaceInk.literal
             } else if value.hasPrefix("`") {
-                color = .systemOrange
+                color = WorkspaceInk.directive
             } else if value.hasPrefix("$") {
                 color = WorkspaceInk.identifier
-            } else if value.first?.isNumber == true {
+            } else if value.first?.isNumber == true || value.hasPrefix("'") {
                 color = WorkspaceInk.number
-            } else if dataTypeSet.contains(lower) {
+            } else if dataTypeSet.contains(value) {
                 color = WorkspaceInk.typeName
-            } else if keywordSet.contains(lower) {
+            } else if keywordSet.contains(value) {
                 color = WorkspaceInk.keyword
             } else if value.range(
                 of: #"^[A-Za-z_][A-Za-z0-9_$]*$"#,
@@ -119,7 +129,7 @@ enum VerilogSyntax {
                 result.append(Token(range: range, color: color))
             }
 
-            if declarationKeywords.contains(lower) {
+            if declarationKeywords.contains(value) {
                 expectsDeclarationName = true
             } else if value.range(
                 of: #"^[A-Za-z_][A-Za-z0-9_$]*$"#,
@@ -151,6 +161,9 @@ struct CodeEditor: NSViewRepresentable {
     var focusRequest: UUID? = nil
     var isHDL = true
     var wrapsLines = true
+    var indentation = HDLEditing.Indentation()
+    var closeBrackets = true
+    var showLineNumbers = true
     var initialPosition: (line: Int, column: Int)?
     var onCursor: ((Int, Int) -> Void)? = nil
     var projectSymbols: (() -> [HDLModuleDefinition])? = nil
@@ -238,6 +251,8 @@ struct CodeEditor: NSViewRepresentable {
         }
         let gutter = EditorLineGutter(scroll: scroll, editor: tv, sharedLineMap: map)
         let host = EditorGutterHost(scroll: scroll, gutter: gutter)
+        host.showNumbers(showLineNumbers)
+        configureTabs(tv)
         context.coordinator.scroll = scroll
         context.coordinator.gutter = gutter
         context.coordinator.lastActive = isActive
@@ -259,12 +274,25 @@ struct CodeEditor: NSViewRepresentable {
         return host
     }
 
+    private func configureTabs(_ view: NSTextView) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.tabStops = []
+        paragraph.defaultTabInterval = (" " as NSString).size(withAttributes: [.font: font]).width * CGFloat(indentation.width)
+        view.defaultParagraphStyle = paragraph
+        view.typingAttributes[.paragraphStyle] = paragraph
+        if let storage = view.textStorage, storage.length > 0 {
+            storage.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: storage.length))
+        }
+    }
+
     func updateNSView(_ host: NSView, context: Context) {
         guard let scroll = context.coordinator.scroll,
               let tv = scroll.documentView as? NSTextView else {
             return
         }
 
+        (host as? EditorGutterHost)?.showNumbers(showLineNumbers)
+        let updateTabStops = context.coordinator.parent.indentation.width != indentation.width || tv.font != font
         let languageChanged = context.coordinator.parent.isHDL != isHDL
         context.coordinator.parent = self
 
@@ -277,6 +305,7 @@ struct CodeEditor: NSViewRepresentable {
         if !tv.string.utf8.elementsEqual(text.utf8) {
             let previous = tv.selectedRange()
             tv.string = text
+            configureTabs(tv)
             let limit = (text as NSString).length
             let start = min(previous.location, limit)
             tv.setSelectedRange(NSRange(location: start, length: min(previous.length, limit - start)))
@@ -292,6 +321,7 @@ struct CodeEditor: NSViewRepresentable {
             tv.font = font
             context.coordinator.gutter?.needsDisplay = true
         }
+        if updateTabStops { configureTabs(tv) }
         if tv.textContainer?.widthTracksTextView != wrapsLines {
             configureWrapping(tv, scroll: scroll)
             context.coordinator.gutter?.needsDisplay = true
@@ -313,7 +343,11 @@ struct CodeEditor: NSViewRepresentable {
         }
         context.coordinator.lastActive = isActive
         if isActive, let request = jumpRequest, context.coordinator.lastJumpToken != request.token {
-            let range = context.coordinator.lineMap.range(forLine: request.line)
+            var range = context.coordinator.lineMap.range(forLine: request.line)
+            if let match = request.match, match.location >= 0, match.location <= range.length,
+               match.length >= 0, match.length <= range.length - match.location {
+                range = NSRange(location: range.location + match.location, length: match.length)
+            }
             tv.setSelectedRange(range)
             tv.scrollRangeToVisible(range)
             context.coordinator.lastJumpToken = request.token
@@ -564,13 +598,13 @@ struct CodeEditor: NSViewRepresentable {
                 // Single direct key input only: combine the final letter and
                 // indentation correction in one native edit. Paste/IME/undo
                 // never enter this path.
-                if self.parent.isHDL, !command, !option, let character = event.characters,
+                if self.parent.isHDL, self.parent.indentation.smart, !command, !option, let character = event.characters,
                    let edit = HDLEditing.typedCloser(character, source: textView.string, selection: textView.selectedRange()) {
                     self.apply(edit, in: textView)
                     return nil
                 }
 
-                if self.parent.isHDL, !command, !option, !shift, event.characters == " ",
+                if self.parent.isHDL, self.parent.indentation.smart, !command, !option, !shift, event.characters == " ",
                    let edit = HDLEditing.closingSpace(source: textView.string, selection: textView.selectedRange()) {
                     self.apply(edit, in: textView)
                     return nil
@@ -578,7 +612,7 @@ struct CodeEditor: NSViewRepresentable {
 
                 // Explicit typed delimiters only; preserve paste, IME,
                 // command shortcuts, and ordinary text-file editing.
-                if !command && !option, let character = event.characters,
+                if self.parent.closeBrackets, !command && !option, let character = event.characters,
                    ["(", ")", "[", "]", "{", "}"].contains(character),
                    self.handleBracketKey(character, in: textView) {
                     return nil
@@ -773,7 +807,8 @@ struct CodeEditor: NSViewRepresentable {
         }
 
         private func performLineAction(_ action: HDLEditing.LineAction, in textView: NSTextView) {
-            guard let edit = HDLEditing.lineEdit(action, source: textView.string, selection: textView.selectedRange()) else { return }
+            guard let edit = HDLEditing.lineEdit(action, source: textView.string, selection: textView.selectedRange(),
+                                                 indentation: parent.indentation) else { return }
             apply(edit, in: textView)
         }
 
@@ -791,7 +826,7 @@ struct CodeEditor: NSViewRepresentable {
             guard commandSelector == #selector(NSResponder.insertNewline(_:)),
                   !textView.hasMarkedText(), textView.isEditable,
                   let edit = HDLEditing.newline(source: textView.string,
-                    selection: textView.selectedRange(), isHDL: parent.isHDL) else { return false }
+                    selection: textView.selectedRange(), isHDL: parent.isHDL, indentation: parent.indentation) else { return false }
             apply(edit, in: textView)
             return true
         }
@@ -802,7 +837,7 @@ struct CodeEditor: NSViewRepresentable {
             }
 
             // Text must reach the document synchronously before Save, Run or close.
-            if parent.text != tv.string { parent.text = tv.string }
+            if !parent.text.utf8.elementsEqual(tv.string.utf8) { parent.text = tv.string }
             lineMap = EditorLineMap(tv.string)
             invalidateBrackets()
             // The production gutter shares this immutable snapshot rather than
@@ -1019,7 +1054,19 @@ final class EditorLineGutter: NSView {
 /// Non-overlapping constraints reserve the gutter's own 48 points.
 /// Shared by the production editor and diagnostic experiments E09/E10.
 final class EditorGutterHost: NSView {
+    private let gutterWidth: NSLayoutConstraint
+    private weak var numbers: EditorLineGutter?
+
+    func showNumbers(_ visible: Bool) {
+        let next: CGFloat = visible ? 48 : 0
+        guard gutterWidth.constant != next else { return }
+        numbers?.isHidden = !visible
+        gutterWidth.constant = next
+    }
+
     init(scroll: NSScrollView, gutter: EditorLineGutter) {
+        gutterWidth = gutter.widthAnchor.constraint(equalToConstant: 48)
+        numbers = gutter
         super.init(frame: .zero)
         scroll.translatesAutoresizingMaskIntoConstraints = false
         gutter.translatesAutoresizingMaskIntoConstraints = false
@@ -1029,7 +1076,7 @@ final class EditorGutterHost: NSView {
             gutter.leadingAnchor.constraint(equalTo: leadingAnchor),
             gutter.topAnchor.constraint(equalTo: topAnchor),
             gutter.bottomAnchor.constraint(equalTo: bottomAnchor),
-            gutter.widthAnchor.constraint(equalToConstant: 48),
+            gutterWidth,
             scroll.leadingAnchor.constraint(equalTo: gutter.trailingAnchor),
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             scroll.topAnchor.constraint(equalTo: topAnchor),

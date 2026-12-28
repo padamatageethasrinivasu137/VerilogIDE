@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		BFC000000000000000000004 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFC000000000000000000004 /* SettingsView.swift */; };
 		BFC000000000000000000003 /* SignalsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFC000000000000000000003 /* SignalsPanel.swift */; };
 		BFC000000000000000000002 /* WorkspaceSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFC000000000000000000002 /* WorkspaceSession.swift */; };
 		BFC000000000000000000001 /* ProjectActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFC000000000000000000001 /* ProjectActivity.swift */; };
@@ -22,7 +23,6 @@
 		282DCAFB4784805AD51D1769 /* EditorRenderingLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B9F53CE96F072950AEA7FF9 /* EditorRenderingLab.swift */; };
 		2D1493E498758B0703616A28 /* VerilogIDEApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9815536C0FC694C63CEF849 /* VerilogIDEApp.swift */; };
 		33DABAD52710A0E9E220FD59 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62D564F54D628C946678DA32 /* ContentView.swift */; };
-		3B65649F3A3EB77F5888203C /* Samples in Resources */ = {isa = PBXBuildFile; fileRef = 06937216FAF928675E337979 /* Samples */; };
 		441D746710751BE88E05B5F8 /* AppModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5D932814DB836146EC57460 /* AppModels.swift */; };
 		4678957030A0AE2200827EE1 /* EditorFindReplace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4678956F30A0AE2200827EE1 /* EditorFindReplace.swift */; };
 		D6EA9933C13D9D6AD5E7288A /* CodeEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E648BDE6589B1141D482FD04 /* CodeEditor.swift */; };
@@ -30,6 +30,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		AFC000000000000000000004 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SettingsView.swift"; sourceTree = "<group>"; };
 		AFC000000000000000000003 /* SignalsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SignalsPanel.swift"; sourceTree = "<group>"; };
 		AFC000000000000000000002 /* WorkspaceSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSession.swift"; sourceTree = "<group>"; };
 		AFC000000000000000000001 /* ProjectActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProjectActivity.swift"; sourceTree = "<group>"; };
@@ -103,6 +104,7 @@
 			isa = PBXGroup;
 			children = (
 				3360681CD2B2820C4E68653E /* Sheets.swift */,
+				AFC000000000000000000004 /* SettingsView.swift */,
 				AFC000000000000000000003 /* SignalsPanel.swift */,
 				D5D01D9DB2168CD9B1365619 /* WorkspaceViews.swift */,
 			);
@@ -253,7 +255,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1B2C3D4E5F60718293A4B5C /* Assets.xcassets in Resources */,
-				3B65649F3A3EB77F5888203C /* Samples in Resources */,
 				A0E400000000000000000004 /* LICENSE-SwiftTerm.txt in Resources */,
 				A0E400000000000000000006 /* LICENSE in Resources */,
 			);
@@ -278,6 +279,7 @@
 				BFC000000000000000000001 /* ProjectActivity.swift in Sources */,
 				14527E39F7B572CBF7932A95 /* TerminalView.swift in Sources */,
 				DBE6E736551E696F4B1C723A /* Sheets.swift in Sources */,
+				BFC000000000000000000004 /* SettingsView.swift in Sources */,
 				BFC000000000000000000003 /* SignalsPanel.swift in Sources */,
 				14A23D8F4D593A0C53C0C821 /* WorkspaceViews.swift in Sources */,
 			);
@@ -294,6 +296,8 @@
 				ENABLE_APP_SANDBOX = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.9.0;
+				CURRENT_PROJECT_VERSION = 20261228.1;
 				INFOPLIST_KEY_CFBundleDisplayName = VerilogIDE;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
@@ -325,6 +329,8 @@
 				ENABLE_APP_SANDBOX = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.9.0;
+				CURRENT_PROJECT_VERSION = 20261228.1;
 				INFOPLIST_KEY_CFBundleDisplayName = VerilogIDE;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;

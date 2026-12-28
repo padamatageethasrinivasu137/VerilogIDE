@@ -144,12 +144,17 @@ struct TestbenchChooserSheet: View {
     var body: some View {
         SheetFrame(title: "Choose a Testbench", subtitle: "Choose the simulation top. If no automatic match was found, select the correct testbench for your design.") {
             List(candidates) { c in
+                Button {
+                    app.sheet = nil
+                    app.runSimulation(choice: c.module.name, testbenchFile: c.module.file)
+                } label: {
                 VStack(alignment: .leading) {
                     HStack { Text(c.module.name).font(.headline); Spacer(); Text("score \(c.score)").font(.caption).foregroundStyle(.secondary) }
                     Text(relativePath(c.module.file, to: app.activeSimulationProjectRoot ?? c.module.file.deletingLastPathComponent()) + " — " + c.reasons.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
-                }.contentShape(Rectangle()).onTapGesture { app.sheet = nil; app.runSimulation(choice: c.module.name, testbenchFile: c.module.file) }
+                }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
             }.frame(height: 220)
-            HStack { Spacer(); Button("Cancel") { app.sheet = nil } }
+            HStack { Spacer(); Button("Cancel") { app.sheet = nil }.keyboardShortcut(.cancelAction) }
         }
     }
 }
@@ -162,7 +167,7 @@ struct DesignSourceChooserSheet: View {
     var body: some View {
         SheetFrame(
             title: "Choose the Design Source",
-            subtitle: "This testbench instantiates multiple project modules or source definitions. Select the design module to simulate."
+            subtitle: "Several files define the same module. Choose the source to compile for this testbench."
         ) {
             List(candidates) { candidate in
                 VStack(alignment: .leading, spacing: 3) {
@@ -395,121 +400,5 @@ struct ToolchainSheet: View {
     }
     func hint(_ s: ToolStatus) -> String {
         switch s { case .installed: return ""; case .available(let c), .unsupportedLocally(let c), .missing(let c): return c }
-    }
-}
-
-struct SettingsView: View {
-    @EnvironmentObject var app: AppState
-    @AppStorage("defaultProjectDir") private var projectDir = ""
-    @AppStorage("editorFontName") private var fontName = ""
-    @AppStorage("editorFontSize") private var fontSize = 13.0
-    @AppStorage("terminalFontName") private var terminalFont = ""
-    @AppStorage("terminalFontSize") private var terminalSize = 13.0
-    @AppStorage("editorWrapLines") private var wrapLines = true
-    @AppStorage("theme") private var theme = "system"
-    @AppStorage("autoSaveBeforeRun") private var autoSave = true
-    @AppStorage("autoLaunchGTKWave") private var autoGTK = true
-    @AppStorage("path.iverilog") private var iv = ""
-    @AppStorage("path.vvp") private var vvp = ""
-    @AppStorage("path.gtkwave") private var gtk = ""
-
-    var body: some View {
-        TabView {
-            Form {
-                Picker("Theme", selection: $theme) { Text("System").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark") }
-                TextField("Default project directory", text: $projectDir)
-                Toggle("Save all files before running a simulation", isOn: $autoSave)
-                Toggle("Open GTKWave automatically after a successful simulation", isOn: $autoGTK)
-            }.tabItem { Label("General", systemImage: "gearshape") }
-            Form {
-                TextField("Editor font (blank = SF Mono)", text: $fontName)
-                Stepper("Font size: \(Int(fontSize)) pt", value: $fontSize, in: 9...28)
-                Toggle("Wrap editor lines", isOn: $wrapLines)
-            }.tabItem { Label("Editor", systemImage: "textformat") }
-            Form {
-                Picker("Monospaced font", selection: $terminalFont) {
-                    Text("System").tag("")
-                    ForEach(NSFontManager.shared.availableFontNames(with: .fixedPitchFontMask) ?? [], id: \.self) {
-                        Text($0).tag($0)
-                    }
-                }
-                Stepper("Font size: \(Int(terminalSize)) pt", value: $terminalSize, in: 9...28)
-            }.tabItem { Label("Terminal", systemImage: "terminal") }
-            Form {
-                TextField("iverilog path", text: $iv); TextField("vvp path", text: $vvp); TextField("GTKWave path", text: $gtk)
-                Button("Detect Tools") { app.detectTools() }
-                Button("Open Toolchain Manager…") { app.sheet = .toolchain }
-            }.tabItem { Label("Tools", systemImage: "wrench.and.screwdriver") }
-            SimulationSettingsPane(root: app.activeSimulationProjectRoot)
-                .id(app.activeSimulationProjectRoot)
-                .tabItem { Label("Simulation", systemImage: "play.rectangle") }
-        }
-        .padding(20).frame(width: 610, height: 490)
-        .onChange(of: iv) { _, _ in app.applyToolSettings() }
-        .onChange(of: vvp) { _, _ in app.applyToolSettings() }
-        .onChange(of: gtk) { _, _ in app.applyToolSettings() }
-    }
-}
-
-private struct SimulationSettingsPane: View {
-    let root: URL?
-    @State private var values: SimulationPreferences
-    @State private var saved: SimulationPreferences
-    @State private var issue: String?
-
-    init(root: URL?) {
-        self.root = root
-        let settings = SimulationPreferences.load(for: root)
-        _values = State(initialValue: settings)
-        _saved = State(initialValue: settings)
-    }
-
-    var body: some View {
-        Form {
-            Text(root?.path ?? "Defaults for new projects")
-                .font(.callout).lineLimit(1).truncationMode(.middle).help(root?.path ?? "")
-            Picker("Language", selection: $values.language) {
-                Text("SystemVerilog 2012").tag("2012")
-                Text("SystemVerilog 2009").tag("2009")
-                Text("Verilog 2005").tag("2005")
-                Text("Verilog 2001").tag("2001")
-            }
-            TextField("Top module", text: $values.top, prompt: Text("Automatic testbench detection"))
-            TextField("Ordered sources", text: $values.sources, prompt: Text("Automatic dependencies"))
-            TextField("Include directories", text: $values.includes, prompt: Text("include \u{22}shared headers\u{22}"))
-            TextField("Defines", text: $values.defines, prompt: Text("DEBUG WIDTH=8"))
-            TextField("Compiler flags", text: $values.flags, prompt: Text("-Wall"))
-            Text("Separate entries with spaces. Quote paths containing spaces. Include the testbench in an explicit source list.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            TextField("Waveform directory", text: $values.waveformDirectory)
-            Stepper("Timeout \(Int(values.timeout)) s", value: $values.timeout, in: 5...3600, step: 5)
-            if root != nil {
-                Toggle("Keep only the latest 10 verified compiler builds", isOn: Binding(
-                    get: { values.retainRecentBuilds == true },
-                    set: { values.retainRecentBuilds = $0 }
-                ))
-                .help("After a successful run, remove unchanged older IDE binaries and wrappers. Keep waveforms and history.")
-            }
-            if let issue { Text(issue).font(.caption).foregroundStyle(.red) }
-            HStack {
-                if let root {
-                    Button("Use Defaults") {
-                        SimulationPreferences.reset(for: root)
-                        values = SimulationPreferences.load(for: root)
-                        saved = values
-                        issue = nil
-                    }
-                }
-                Spacer()
-                Button(root == nil ? "Save Defaults" : "Save for Project") {
-                    do {
-                        try values.save(for: root)
-                        saved = values
-                        issue = nil
-                    } catch { issue = error.localizedDescription }
-                }
-                .disabled(values == saved)
-            }
-        }
     }
 }

@@ -82,6 +82,21 @@ WRAPPER
   ! grep -q '\$dumpvars' testbench/mux2_tb.v
 ); then ok "generated wrapper works; original testbench unchanged"; else bad "missing_dumpvars"; fi
 
+# Exercise private copies in paths with spaces.
+for example in half_adder full_adder counter sequence_fsm alu; do
+  work="$B/RTL exercises/$example"
+  mkdir -p "$work" || exit 2
+  cp -R "$SOURCE_SAMPLES/Exercises/$example/src" "$SOURCE_SAMPLES/Exercises/$example/testbench" "$work/" || exit 2
+  if (
+    cd "$work" &&
+    iverilog -g2012 -Wall -s "$example"_tb -o check.vvp src/*.sv testbench/*.sv &&
+    vvp -n check.vvp > result.txt &&
+    grep -qx "PASS $example" result.txt &&
+    ! grep -Eq '^(ERROR|FATAL|FAIL):' result.txt &&
+    grep -q '\$enddefinitions' "$example.vcd"
+  ); then ok "$example self-check and waveform"; else bad "$example"; fi
+done
+
 echo
 echo "passed=$pass failed=$fail"
 [ "$fail" -eq 0 ]

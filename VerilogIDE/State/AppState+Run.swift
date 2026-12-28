@@ -73,7 +73,7 @@ extension AppState {
 extension AppState {
     func runSimulation(
         choice: String? = nil,
-        dumpPolicy: DumpPolicy = .ask,
+        dumpPolicy: DumpPolicy? = nil,
         designSource: DesignSourceCandidate? = nil,
         testbenchFile: URL? = nil
     ) {
@@ -308,12 +308,18 @@ extension AppState {
 
             var opts = settings
             opts.testbenchModule = selectedTB.name
-            opts.dumpPolicy = dumpPolicy
+            if let dumpPolicy { opts.dumpPolicy = dumpPolicy }
 
             do {
-                let plan = try simulation.plan(index: simulationIndex, projectRoot: root, options: opts)
-                await executeSimulation(plan, owner: owner, autoLaunch: autoLaunch, retain: preferences.retainRecentBuilds == true)
+                let task = Task.detached(priority: .userInitiated) { [simulation, simulationIndex, opts] in
+                    try simulation.plan(index: simulationIndex, projectRoot: root, options: opts)
+                }
+                let plan = try await task.value
+                guard !cancelRequested else { owner.statusText = "Stopped."; return }
+                let retain = preferences.retainRecentBuilds == true ? preferences.buildLimit : nil
+                await executeSimulation(plan, owner: owner, autoLaunch: autoLaunch, retain: retain)
             } catch let e as SimulationError {
+                guard !cancelRequested else { owner.statusText = "Stopped."; return }
                 owner.statusText = "Ready"
                 switch e {
                 case .noTestbench: present(.noTestbench)
@@ -329,7 +335,7 @@ extension AppState {
         }
     }
 
-    func executeSimulation(_ plan: SimulationPlan, owner: ProjectActivity, autoLaunch: Bool, retain: Bool) async {
+    func executeSimulation(_ plan: SimulationPlan, owner: ProjectActivity, autoLaunch: Bool, retain: Int?) async {
         let started = Date()
         let operationID = owner.operationID
         if activity === owner {
@@ -352,13 +358,14 @@ extension AppState {
         if !outcome.success {
             if outcome.cancelled { owner.statusText = outcome.summary }
             else { owner.reportFailure(outcome.summary) }
-            if activity === owner, outcome.diagnostics.contains(where: { $0.severity == .error }) { bottomTab = .problems }
+            if activity === owner, UserDefaults.standard.flag("simulation.openProblems", true),
+               outcome.diagnostics.contains(where: { $0.severity == .error }) { bottomTab = .problems }
             return
         }
-        if retain {
+        if let retain {
             do {
                 let open = tabs.map(\.url)
-                let preview = try SimulationCleanup.verifiedPreview(root: plan.projectRoot, protecting: open, keepingRecentBuilds: 10)
+                let preview = try SimulationCleanup.verifiedPreview(root: plan.projectRoot, protecting: open, keepingRecentBuilds: retain)
                 let result = SimulationCleanup.execute(preview, protecting: open)
                 if !result.removed.isEmpty || !result.skipped.isEmpty {
                     owner.log(.sim, LogLine("Build retention removed \(result.removed.count) items and skipped \(result.skipped.count).", .info))

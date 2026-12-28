@@ -21,7 +21,12 @@ struct ContentView: View {
             if a.actions.isEmpty { Button("OK") {} }
             ForEach(a.actions) { act in Button(act.title, role: act.role) { act.handler() } }
         } message: { Text($0.message) }
-        .overlay(alignment: .top) { if app.showPalette { CommandPalette().padding(.top, 60) } }
+        .overlay(alignment: .top) { if app.showPalette {
+            ZStack(alignment: .top) {
+                Color.black.opacity(0.12).onTapGesture { app.showPalette = false }
+                CommandPalette().padding(.top, 60)
+            }
+        } }
     }
 
     private var workspace: some View {
@@ -43,6 +48,7 @@ struct ContentView: View {
                     .fill(Color(nsColor: .separatorColor))
                     .frame(width: 1)
                     .frame(width: sidebarVisible ? CGFloat(split.handleWidth) : 0)
+                    .background(Color(nsColor: WorkspaceInk.sidebar))
                     .contentShape(Rectangle())
                     .opacity(sidebarVisible ? 1 : 0)
                     .allowsHitTesting(sidebarVisible)

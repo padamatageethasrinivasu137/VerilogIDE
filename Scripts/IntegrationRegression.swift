@@ -2,6 +2,110 @@ import AppKit
 import VerilogIDECore
 
 extension TerminalRegression {
+    /// Exercise the settings consumed by the real run and terminal controllers.
+    /// A volatile argument domain keeps the preferences local to this probe.
+    static func settingsBehavior(scratch: URL) throws {
+        let defaults = UserDefaults.standard
+        let domain = UserDefaults.argumentDomain
+        let baseline = defaults.volatileDomain(forName: domain)
+        func configure(_ values: [String: Any]) {
+            defaults.setVolatileDomain(baseline.merging(values) { _, new in new }, forName: domain)
+        }
+        let app = AppState(recoveryDirectory: scratch.appendingPathComponent("SettingsRecovery"))
+        defer {
+            defaults.setVolatileDomain(baseline, forName: domain)
+            app.applyToolSettings()
+        }
+
+        configure(["terminal.shell": "/bin/bash", "terminal.scrollback": 2_000])
+        let original = PTYSession(cwd: scratch)
+        configure(["terminal.shell": "/bin/zsh", "terminal.scrollback": 1_000])
+        let changed = PTYSession(cwd: scratch)
+        try check("shell and scrollback apply only to new terminal sessions",
+                  original.shell == "/bin/bash" && changed.shell == "/bin/zsh" &&
+                  original.view.getTerminal().options.scrollback == 2_000 &&
+                  changed.view.getTerminal().options.scrollback == 1_000)
+        for (pane, limit) in [(original, 2_000), (changed, 1_000)] {
+            let count = limit + pane.view.getTerminal().rows + 2
+            pane.view.feed(text: (1...count).map { "history-\($0)" }.joined(separator: "\r\n"))
+            let lines = pane.plainText.split(whereSeparator: \.isNewline)
+            try check("scrollback retains exactly \(limit) prior lines plus the screen",
+                      lines.count == count - 2 && lines.first == "history-3" && lines.last == "history-\(count)")
+        }
+
+        let root = try DocumentSafety.ensureSubdirectory("settings project", in: scratch).standardizedFileURL
+        let url = root.appendingPathComponent("choice.sv")
+        let source = """
+        module choice_tb;
+          integer seed;
+          initial begin
+            $dumpfile("configured.vcd");
+            $dumpvars(0, choice_tb);
+            if (!$value$plusargs("SEED=%d", seed) || seed != 42) $fatal(1, "Bad plusarg");
+            #7 $display("CONFIGURED %0d", seed);
+            $finish;
+          end
+        endmodule
+        module ignored_tb; initial $fatal(1, "wrong top"); endmodule
+        """
+        try Data(source.utf8).write(to: url)
+        var values = SimulationPreferences()
+        values.top = "choice_tb"
+        values.sources = "choice.sv"
+        values.runtimeArguments = "+SEED=42"
+        values.waveformDirectory = "wave output"
+        values.compileTimeout = 30
+        values.timeout = 10
+        try values.save(for: root)
+        defer { SimulationPreferences.reset(for: root) }
+        let missing = root.appendingPathComponent("missing-iverilog").path
+        configure(["path.iverilog": missing])
+        app.applyToolSettings()
+        let bound = app.locator.override(for: .iverilog)
+        let resolved = app.locator.locate(.iverilog)
+        try check("missing manual compiler path cannot silently fall back to PATH",
+                  bound == missing && resolved == nil)
+        configure(["autoSaveBeforeRun": false, "waveform.showAfterRun": true])
+        app.applyToolSettings()
+        try check("reset restores Icarus detection", app.locator.locate(.iverilog) != nil)
+        app.roots = [root]
+        app.openFile(url)
+        guard let tab = app.activeTab else { throw Failure(check: "open settings fixture") }
+        tab.text = source.replacingOccurrences(of: "integer seed;", with: "integer ;")
+        app.runSimulation()
+        try wait("configured disk-only run finishes") { !app.isBusy }
+        if app.history.first?.success != true || app.lastVCD?.endTime != 7 {
+            print("Configured run:", app.statusText, app.alert?.message ?? "", app.sheet?.id ?? "")
+            for line in app.logs[.sim] ?? [] { print(line.text) }
+        }
+        try check("saved top and runtime plusargs are used",
+                  app.history.first?.success == true && app.lastVCD?.endTime == 7 &&
+                  app.logs[.sim]?.contains(where: { $0.text.contains("CONFIGURED 42") }) == true)
+        let expected = root.appendingPathComponent("wave output/configured.vcd")
+        try check("project waveform folder is used",
+                  app.lastVCD?.url.resolvingSymlinksInPath().path == expected.resolvingSymlinksInPath().path)
+        try check("automatic native preview without GTKWave",
+                  app.bottomTab == .signals && app.activity.previewSignals && !app.isOpeningWaveform)
+        try check("disabled save-before-run preserves and explains unsaved edits",
+                  tab.isDirty && (try? Data(contentsOf: url)) == Data(source.utf8) &&
+                  app.logs[.sim]?.contains(where: { $0.text.contains("Unsaved edits") }) == true)
+        configure(["simulation.openProblems": false])
+        app.runSimulation()
+        try wait("intentional error without switching panels") { !app.isBusy }
+        try check("compiler failure stays in Simulation when Problems is disabled",
+                  !tab.isDirty && app.errorCount > 0 && app.bottomTab == .simulation && app.waveformIsPrevious)
+        configure(["simulation.openProblems": true])
+        app.runSimulation()
+        try wait("intentional error with automatic Problems") { !app.isBusy }
+        try check("compiler failure opens Problems when enabled", app.errorCount > 0 && app.bottomTab == .problems)
+        tab.text = source
+        app.runSimulation()
+        try wait("fixed settings fixture completes") { !app.isBusy }
+        try check("success clears diagnostics and keeps automatic trace off",
+                  app.errorCount == 0 && app.history.first?.success == true &&
+                  app.bottomTab == .simulation && !app.waveformIsPrevious)
+    }
+
     static func exerciseProjects(scratch: URL) throws {
         let samples = scratch.appendingPathComponent("fixtures/Samples/Exercises")
         let app = AppState(recoveryDirectory: scratch.appendingPathComponent("ExerciseRecovery"))
@@ -114,9 +218,11 @@ extension TerminalRegression {
 
     static func modalActions(_ steps: [(String, String, ([NSView]) -> Bool)], perform action: () -> Void) throws {
         let status = ModalSteps()
+        print("Expecting native dialog:", steps.map { $0.0 }.joined(separator: " → "))
         let timer = Timer(timeInterval: 0.15, repeats: true) { _ in
             MainActor.assumeIsolated {
-                guard let content = NSApp.modalWindow?.contentView else { return }
+                guard let window = NSApp.modalWindow, window.isVisible,
+                      let content = window.contentView else { return }
                 func children(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(children) }
                 let views = children(content)
                 let labels = views.compactMap { ($0 as? NSTextField)?.stringValue }.joined(separator: "\n")
@@ -131,6 +237,7 @@ extension TerminalRegression {
                     return
                 }
                 status.index += 1
+                print("Clicking", button, "in", title)
                 target.performClick(nil)
             }
         }
@@ -225,6 +332,20 @@ extension TerminalRegression {
         try check("private recovery contains dirty document", ids == [text.id])
         let afterInterruption = AppState(recoveryDirectory: recovery)
         try check("fresh workspace sees recovery count", afterInterruption.availableRecoveryCount == 1)
+        let suite = "dev.local.VerilogIDE.tests." + UUID().uuidString
+        guard let defaults = UserDefaults(suiteName: suite) else { throw Failure(check: "ephemeral settings") }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        app.saveSession(defaults: defaults)
+        let saved = defaults.data(forKey: "workspace.session.v1")
+        afterInterruption.saveSession(defaults: defaults)
+        try check("quitting before recovery preserves the deferred session",
+                  saved != nil && defaults.data(forKey: "workspace.session.v1") == saved)
+        afterInterruption.openWorkspaceItem(file)
+        afterInterruption.saveSession(defaults: defaults)
+        try check("a standalone file cannot replace the deferred workspace",
+                  afterInterruption.activeTab?.url.path == file.path &&
+                  defaults.data(forKey: "workspace.session.v1") == saved)
+        afterInterruption.closeActive()
         try modalActions([("Restore 1 unsaved", "Cancel", { _ in true })]) { afterInterruption.recoverUnsavedDocuments() }
         try check("cancel recovery keeps snapshot and disk", (try? store.identifiers()) == ids &&
                   afterInterruption.tabs.isEmpty && (try? Data(contentsOf: notes)) == old)
@@ -238,9 +359,6 @@ extension TerminalRegression {
         app.activate(text)
         try modalActions([("Discard edits and reload?", "Reload", { _ in true })]) { app.reloadActiveFromDisk() }
         try check("explicit reload resolves conflict", !text.externalConflict && !text.isDirty && text.savedData == old)
-        let suite = "dev.local.VerilogIDE.tests." + UUID().uuidString
-        guard let defaults = UserDefaults(suiteName: suite) else { throw Failure(check: "ephemeral settings") }
-        defer { defaults.removePersistentDomain(forName: suite) }
         app.activate(design)
         design.cursorLine = 3
         design.cursorColumn = 8

@@ -30,6 +30,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		AFC000000000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AFC000000000000000000004 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SettingsView.swift"; sourceTree = "<group>"; };
 		AFC000000000000000000003 /* SignalsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SignalsPanel.swift"; sourceTree = "<group>"; };
 		AFC000000000000000000002 /* WorkspaceSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSession.swift"; sourceTree = "<group>"; };
@@ -80,6 +81,7 @@
 			children = (
 				6C36FFE920F24CEDB7CFDBFC /* Assets.xcassets */,
 				A0E400000000000000000005 /* LICENSE-SwiftTerm.txt */,
+				AFC000000000000000000005 /* Info.plist */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -296,8 +298,9 @@
 				ENABLE_APP_SANDBOX = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = VerilogIDE/Resources/Info.plist;
 				MARKETING_VERSION = 0.9.0;
-				CURRENT_PROJECT_VERSION = 20261228.1;
+				CURRENT_PROJECT_VERSION = 20261228.2;
 				INFOPLIST_KEY_CFBundleDisplayName = VerilogIDE;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
@@ -329,8 +332,9 @@
 				ENABLE_APP_SANDBOX = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = VerilogIDE/Resources/Info.plist;
 				MARKETING_VERSION = 0.9.0;
-				CURRENT_PROJECT_VERSION = 20261228.1;
+				CURRENT_PROJECT_VERSION = 20261228.2;
 				INFOPLIST_KEY_CFBundleDisplayName = VerilogIDE;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;

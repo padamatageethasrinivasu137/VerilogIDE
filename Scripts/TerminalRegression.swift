@@ -96,8 +96,22 @@ struct TerminalRegression {
                 try workspace()
             }
             try projectSwitching(scratch: root)
-            try legacySelection(scratch: root)
-            try documentLifecycle(scratch: root)
+            try settingsBehavior(scratch: root)
+            // NSAlert can wait for application activation if the editor has
+            // already closed its window on a hosted Mac. Give the dialogs a
+            // real foreground window, as they have in the production app.
+            let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 120),
+                                styleMask: .titled, backing: .buffered, defer: false)
+            host.title = "VerilogIDE dialog verification"
+            host.isReleasedWhenClosed = false
+            host.center()
+            print("Activating host for native dialogs")
+            try activateHost(host)
+            do {
+                defer { host.close() }
+                try legacySelection(scratch: root)
+                try documentLifecycle(scratch: root)
+            }
             if CommandLine.arguments.contains("--editor-only") {
                 try exerciseProjects(scratch: root)
                 if ProcessInfo.processInfo.environment["CAPTURE_SAMPLE"] == "1" {

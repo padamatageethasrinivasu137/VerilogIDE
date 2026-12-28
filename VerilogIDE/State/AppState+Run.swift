@@ -378,21 +378,28 @@ extension AppState {
         if let info = outcome.vcd {
             owner.loadWaveform(info, fromRun: true)
             owner.statusText = "Simulation finished — waveform ready"
+            // Record the viewer state on the run's project even if another
+            // editor became active. Only the foreground project owns the panel.
+            owner.viewerNotice = nil
+            if waveform.viewerNeedsRefresh(for: info.url) {
+                showViewerNotice(owner, message: Self.viewerRefreshHint)
+                return
+            }
+            if waveform.viewerExitedAbnormally(for: info.url) {
+                showViewerNotice(owner, message: "GTKWave quit unexpectedly. Inspect the current trace here or open GTKWave again when ready.")
+                return
+            }
             guard activity === owner, !cancelRequested else { return }
             if UserDefaults.standard.bool(forKey: "waveform.showAfterRun") {
                 owner.previewSignals = true
                 bottomTab = .signals
                 showBottomPanel = true
             }
-            if waveform.viewerProcessIdentifier(for: info.url) != nil {
-                showViewerNotice(owner, message: Self.viewerRefreshHint)
-            } else if waveform.viewerExitedAbnormally(for: info.url) {
-                showViewerNotice(owner, message: "GTKWave quit unexpectedly. Inspect the current trace here or open GTKWave again when ready.")
-            } else if autoLaunch { openWaveform(vcdURL: info.url, automatic: true) }
+            if autoLaunch { openWaveform(vcdURL: info.url, automatic: true) }
         } else { owner.statusText = outcome.vcdProblem ?? "Simulation finished (no waveform requested)" }
     }
 
-    private static let viewerRefreshHint = "GTKWave still has the earlier view. Close that window, then open GTKWave again to see the latest trace or selection."
+    private static let viewerRefreshHint = "GTKWave may still show the earlier view. Close that window, then open GTKWave again to see the latest trace or selection."
 
     private func showViewerNotice(_ owner: ProjectActivity, message: String) {
         owner.viewerNotice = message
@@ -475,6 +482,11 @@ extension AppState {
                 guard owner.operationID == operationID, activity === owner else { return }
                 if !automatic { owner.loadWaveform(info, fromRun: false) }
                 if inspectOnly {
+                    if waveform.viewerNeedsRefresh(for: info.url) {
+                        showViewerNotice(owner, message: Self.viewerRefreshHint)
+                    } else if waveform.viewerProcessIdentifier(for: info.url) == nil {
+                        owner.viewerNotice = nil
+                    }
                     owner.previewSignals = true
                     bottomTab = .signals
                     showBottomPanel = true
@@ -487,7 +499,15 @@ extension AppState {
                 let result = try await waveform.launch(vcd: url, saveFile: nil,
                                                        selection: Array(chosen.prefix(400)),
                                                        endTime: info.endTime, timescale: info.timescale)
-                guard operationID == owner.operationID else { return }
+                guard operationID == owner.operationID else {
+                    // A fast rerun can replace this file during GTKWave startup.
+                    // Never hand focus back to a superseded launch.
+                    if owner.lastVCD?.url == url, !owner.waveformIsPrevious,
+                       waveform.viewerNeedsRefresh(for: url), owner.viewerNotice == nil {
+                        showViewerNotice(owner, message: Self.viewerRefreshHint)
+                    }
+                    return
+                }
                 owner.viewerNotice = nil
                 let message: String
                 switch result {

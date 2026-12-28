@@ -136,6 +136,34 @@ extension TerminalRegression {
         defer { if !viewer.isTerminated { viewer.terminate() } }
         guard let source = app.activeTab else { throw Failure(check: "viewer fixture source") }
         let originalSource = source.text
+        // A project may complete while another project is active. Its viewer
+        // is still on the old dump, but the foreground panels belong to B.
+        let first = app.activity
+        let otherRoot = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("viewer-other")
+        try FileManager.default.createDirectory(at: otherRoot, withIntermediateDirectories: false)
+        let otherFile = otherRoot.appendingPathComponent("other.sv")
+        try Data("module other; endmodule\n".utf8).write(to: otherFile)
+        app.roots.append(otherRoot)
+        source.text = originalSource.replacingOccurrences(of: "#2 $finish", with: "#7 $finish")
+        app.runSimulation()
+        app.openFile(otherFile)
+        app.bottomTab = .history
+        try wait("background rerun with GTKWave open") { !app.isBusy }
+        try check("background viewer does not disturb the active project",
+                  app.activity !== first && app.activity.viewerNotice == nil &&
+                  app.lastVCD == nil && app.bottomTab == .history && !app.isOpeningWaveform)
+        app.activate(source)
+        try check("returning to the running project identifies the stale viewer",
+                  app.activity === first && app.lastVCD?.endTime == 8 && !app.waveformIsPrevious &&
+                  app.waveform.viewerProcessIdentifier(for: wave) == pid &&
+                  first.viewerNotice?.contains("earlier view") == true)
+        first.viewerNotice = nil
+        app.openWaveform(vcdURL: wave, inspectOnly: true)
+        try wait("reread keeps the external viewer warning without another launch") {
+            !app.isOpeningWaveform && first.viewerNotice?.contains("earlier view") == true &&
+            app.waveform.viewerProcessIdentifier(for: wave) == pid
+        }
+        first.viewerNotice = nil
         source.text = originalSource.replacingOccurrences(of: "#2 $finish", with: "#12 $finish")
         let previous = try wave.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
         app.runSimulation()
@@ -175,6 +203,10 @@ extension TerminalRegression {
         try wait("test viewer exited") { viewer.isTerminated }
         try wait("viewer registration expires on close") { app.waveform.viewerProcessIdentifier(for: wave) == nil }
         try check("no abnormal viewer exit on rerun", !app.waveform.viewerExitedAbnormally(for: wave))
+        app.openWaveform(vcdURL: wave, inspectOnly: true)
+        try wait("reread drops the notice after the tracked viewer closes") {
+            !app.isOpeningWaveform && app.activity.viewerNotice == nil && !app.waveform.viewerNeedsRefresh(for: wave)
+        }
 
         func anotherViewer(for path: URL, excluding other: Int32) throws -> NSRunningApplication {
             app.openWaveform(vcdURL: path)

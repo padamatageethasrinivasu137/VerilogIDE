@@ -28,6 +28,16 @@ fi
 # Check license resources before replacing the existing output bundle.
 cmp "$ROOT/LICENSE" "$APP_SOURCE/Contents/Resources/LICENSE"
 cmp "$ROOT/VerilogIDE/Resources/LICENSE-SwiftTerm.txt" "$APP_SOURCE/Contents/Resources/LICENSE-SwiftTerm.txt"
+# Xcode merges the file types with the generated bundle metadata. A missing
+# declaration breaks Open With from sandboxed macOS apps.
+for key in CFBundleDocumentTypes UTImportedTypeDeclarations; do
+  declared="$(plutil -extract "$key" xml1 -o - "$ROOT/VerilogIDE/Resources/Info.plist")"
+  packaged="$(plutil -extract "$key" xml1 -o - "$APP_SOURCE/Contents/Info.plist")"
+  if [[ -z "$declared" || "$declared" != "$packaged" ]]; then
+    echo "Release bundle is missing the expected $key." >&2
+    exit 1
+  fi
+done
 mkdir -p "$ROOT/build"
 stage="$(mktemp -d "$ROOT/build/stage.XXXXXX")"
 ditto "$APP_SOURCE" "$stage/VerilogIDE.app"

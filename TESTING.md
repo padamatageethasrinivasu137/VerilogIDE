@@ -17,10 +17,10 @@ codesign --verify --strict --deep build/VerilogIDE.app
 | --- | --- |
 | `swift test --package-path Packages/VerilogIDECore` | File safety, editor and parser behavior, Icarus success and failure, limits, stop, history, cleanup, VCD reader and viewer tracking |
 | `Scripts/verify_samples.sh` | Eleven independent Icarus checks, including expected compiler rejection and five self-checking exercises |
-| `Scripts/test_all.sh` | Both preceding steps, Debug build, production editor, document lifecycle, project switch, legacy selection and all five exercises through the app controller |
+| `Scripts/test_all.sh` | Both preceding steps, Debug build, production editor, document lifecycle, project switch, Settings behavior, legacy selection and all five exercises through the app controller |
 | `CAPTURE_SAMPLE=1` | Also saves workspace, simulation, Signals, Trace and Settings content captures under `build/`. Inspect them with the real macOS toolbar and window separately. |
 | `Scripts/verify_terminal.sh` | After Debug, check interactive zsh, Git, Python, Vim, nano or pico, top, PTY and split focus, workspace and native dialogs. Require the completion marker. |
-| `VERIFY_GTKWAVE=1` | Add real GTKWave launch, focus, stale notice, fresh reopen and distinct VCD windows. Only owned test viewers are closed. Avoid live reload. |
+| `VERIFY_GTKWAVE=1` | Add real GTKWave launch, focus, background rerun, stale notices on returning to a project and rereading its VCD, fresh reopen and distinct windows. Only owned test viewers are closed. Avoid live reload. |
 | `Scripts/build_app.sh` | Release configuration, license comparisons, no copied sample workspace and ad-hoc signature. The output stays in `build/`. |
 
 Both modes launch the temporary test host through LaunchServices.
@@ -29,6 +29,14 @@ launch failure or 180-second host timeout fails the run. The timeout covers
 only the running probe, excluding Xcode and Swift compilation. CI streams
 progress so a stalled step can be identified. Apple Silicon is the default
 runner. The manual workflow also supports Intel.
+
+The Settings checks supply temporary preferences to the regression app.
+They compare two new terminals with different shells and measure the
+1,000 and 2,000 line scrollback limits. A two-top simulation checks
+compiler path reset, plusargs, the output folder, save-before-run, native
+Trace and automatic Problems display using a deliberate syntax error.
+The dialog tests use a visible host window and print each expected
+title and button before the corresponding action.
 
 The native suites overlap. Record their individual counts, warnings and exits.
 A successful CI editor run does not cover the full terminal or GTKWave probes.

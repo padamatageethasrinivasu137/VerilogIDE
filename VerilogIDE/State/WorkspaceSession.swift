@@ -24,9 +24,15 @@ extension AppState {
             defaults.removeObject(forKey: WorkspaceSession.key)
             return
         }
-        let files = defaults.flag("workspace.reopenFiles", true) ? tabs.filter {
+        let reopenFiles = defaults.flag("workspace.reopenFiles", true)
+        let files = reopenFiles ? tabs.filter {
             !$0.missingOnDisk && closestWorkspaceRoot(to: $0.url) != nil
         } : []
+        // Startup defers reopening saved tabs while recovery is pending. Quitting
+        // that empty workspace (or opening only a standalone file) must not
+        // replace the deferred session with an empty list of documents.
+        if reopenFiles, availableRecoveryCount > 0, files.isEmpty,
+           defaults.data(forKey: WorkspaceSession.key) != nil { return }
         // Keep the active file even in a project with many open sources.
         let active = activeTab?.url.standardizedFileURL.path
         var saved = Array(files.prefix(32))

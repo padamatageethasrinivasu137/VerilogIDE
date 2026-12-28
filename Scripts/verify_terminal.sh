@@ -10,14 +10,23 @@ if [[ ! -r "$objects/VerilogIDE.SwiftFileList" ]]; then
   exit 2
 fi
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/vide-terminal.XXXXXX")"
-trap 'rm -rf "$scratch"' EXIT
+bundle="$scratch/VerilogIDE Regression.app"
+cleanup_regression_host() {
+  # LaunchServices may retain entries for deleted test hosts. Unregister
+  # only this run's temporary bundle while it still exists.
+  local registry=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  if [[ -x "$registry" && -d "$bundle" ]]; then
+    "$registry" -u "$bundle" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$scratch"
+}
+trap cleanup_regression_host EXIT
 sources=()
 while IFS= read -r file; do
   [[ "$file" == */VerilogIDEApp.swift ]] || sources+=("$file")
 done < "$objects/VerilogIDE.SwiftFileList"
 # Give the AppKit test host a stable identity. A bare command-line
 # executable can be visible without being eligible for foreground focus.
-bundle="$scratch/VerilogIDE Regression.app"
 mkdir -p "$bundle/Contents/MacOS"
 cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

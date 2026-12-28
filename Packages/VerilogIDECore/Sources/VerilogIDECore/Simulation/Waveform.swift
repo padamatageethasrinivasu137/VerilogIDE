@@ -186,6 +186,17 @@ public final class WaveformManager: @unchecked Sendable {
         return viewer.process.processIdentifier
     }
 
+    /// Inspect the tracked launch without activating, reloading or opening a viewer.
+    /// A launcher handoff cannot confirm which copy of the file is on screen.
+    public func viewerNeedsRefresh(for vcd: URL) -> Bool {
+        let key = vcd.resolvingSymlinksInPath().standardizedFileURL
+        guard let viewer = lock.withLock({ viewers[key] }) else { return false }
+        if viewer.handedOff { return true }
+        guard viewer.process.isRunning else { return false }
+        guard let stamp = FileStamp(key) else { return true }
+        return stamp != viewer.file
+    }
+
     public func viewerExitedAbnormally(for vcd: URL) -> Bool {
         let key = vcd.resolvingSymlinksInPath().standardizedFileURL
         guard let viewer = lock.withLock({ viewers[key] }),

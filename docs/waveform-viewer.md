@@ -81,5 +81,10 @@ the old viewer, then choose GTKWave again to see the new VCD. The IDE
 avoids live reload because it crashed a tested macOS GTKWave 3.4.0 build.
 Detached launchers and independently opened windows may evade tracking.
 
-Use **Waveform actions → Read VCD Again** to reread the file in the IDE.
-This does not send commands to GTKWave. See [troubleshooting](troubleshooting.md).
+If you switch projects during a run, the notice stays with the project
+that produced the VCD. Return to that project's Signals panel to inspect
+it. **Waveform actions → Read VCD Again** checks the file and the tracked
+viewer without sending commands to GTKWave. The notice stays visible
+while a tracked viewer has the older file. After closing that viewer,
+reread the VCD or open it in a fresh GTKWave window to clear the notice.
+See [troubleshooting](troubleshooting.md).

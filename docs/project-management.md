@@ -5,8 +5,8 @@
 ## Create a new project
 
 Choose File > New Project, enter a name (e.g. `my_gate`), choose a parent
-directory outside the VerilogIDE checkout, and click Create. The generated
-folder contains:
+directory outside the VerilogIDE checkout and select a language. Check the
+filenames in the preview, then click Create. A Verilog example looks like this.
 
 ```text
 my_gate/
@@ -16,9 +16,9 @@ my_gate/
   README.md
 ```
 
-The generated design is a simple AND-gate skeleton and the testbench is a
-template. Review its stimulus and modify it to test your intended design
-before trusting results; it is not an exhaustive functional verification.
+The SystemVerilog option uses `.sv`. The starter checks all four AND-gate
+input combinations. Look for `PASS: all four input combinations`. Change
+the expected result and stimulus when you replace the starter design.
 Existing folders are never forced into this layout. The app refuses to
 create a new project over an existing directory.
 

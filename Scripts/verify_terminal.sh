@@ -34,19 +34,43 @@ swiftc -parse-as-library -swift-version 5 -module-cache-path "$derived/ModuleCac
   -I "$products" "$products/SwiftTerm.o" "$products/VerilogIDECore.o" \
   "${sources[@]}" Scripts/TerminalRegression.swift Scripts/WorkspaceRegression.swift Scripts/EditorRegression.swift Scripts/IntegrationRegression.swift -o "$bundle/Contents/MacOS/probe"
 mkdir "$scratch/home" "$scratch/second"
+# LaunchServices gives AppKit a foreground session for both test modes.
+# Keep the host out of the Desktop checkout. Foundation may block obtaining
+# a protected working directory while launching a subprocess. Copy HDL only.
 if [[ "${2:-}" == --editor-only ]]; then
-  HOME="$scratch/home" ZDOTDIR="$scratch/home" HISTFILE=/dev/null \
-    PYTHON_HISTORY=/dev/null "$bundle/Contents/MacOS/probe" "$scratch" "${@:2}"
+  for file in Samples/Exercises/*/{src,testbench}/*.sv \
+    Samples/mux2_demo/src/mux/mux2.v Samples/mux2_demo/testbench/mux2_tb.v; do
+    mkdir -p "$scratch/fixtures/$(dirname "$file")"
+    cp "$file" "$scratch/fixtures/$file"
+  done
+fi
+codesign --force --sign - "$bundle"
+touch "$scratch/checks" "$scratch/errors"
+stream=""
+if [[ "${CI:-}" == true ]]; then
+  tail -n +1 -f "$scratch/checks" &
+  stream=$!
+fi
+result=0
+/usr/bin/open -n -W --stdout "$scratch/checks" --stderr "$scratch/errors" \
+  --env "HOME=$scratch/home" --env "ZDOTDIR=$scratch/home" --env HISTFILE=/dev/null \
+  --env PYTHON_HISTORY=/dev/null --env "VERIFY_GTKWAVE=${VERIFY_GTKWAVE:-0}" \
+  --env "CAPTURE_SAMPLE=${CAPTURE_SAMPLE:-0}" \
+  --env "PATH=$PATH" "$bundle" --args "$scratch" "${@:2}" || result=$?
+if [[ -n "$stream" ]]; then
+  # Let tail finish its last read before removing the private files.
+  sleep 2
+  kill "$stream" 2>/dev/null || true
+  wait "$stream" 2>/dev/null || true
 else
-  # LaunchServices supplies the normal foreground activation handshake.
-  # open -W reports launch, not the child's exit status. Require an explicit
-  # completion marker too, so a crash or test failure cannot look successful.
-  codesign --force --sign - "$bundle"
-  /usr/bin/open -n -W --stdout "$scratch/checks" --stderr "$scratch/errors" \
-    --env "HOME=$scratch/home" --env "ZDOTDIR=$scratch/home" --env HISTFILE=/dev/null \
-    --env PYTHON_HISTORY=/dev/null --env "VERIFY_GTKWAVE=${VERIFY_GTKWAVE:-0}" \
-    --env "PATH=$PATH" "$bundle" --args "$scratch" "${@:2}"
   cat "$scratch/checks"
-  cat "$scratch/errors" >&2
-  grep -qx 'VerilogIDE regression complete' "$scratch/checks"
+fi
+cat "$scratch/errors" >&2
+# open reports launch, not the child's exit status. A crash, timeout or
+# early return must fail the run even if the application launched.
+[[ "$result" == 0 ]]
+grep -qx 'VerilogIDE regression complete' "$scratch/checks"
+if [[ "${2:-}" == --editor-only && "${CAPTURE_SAMPLE:-0}" == 1 ]]; then
+  mkdir -p build
+  cp "$scratch/fixtures/build/"*.png build/
 fi

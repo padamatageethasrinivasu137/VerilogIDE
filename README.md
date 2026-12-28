@@ -124,7 +124,7 @@ The production preview embeds the same `CodeEditor` representable used by
 alternative implementation.
 
 - If the minimal probe displays text but the production preview is blank, inspect
-  the `PlainTextEditor` coordinator and TextKit lifecycle.
+  the `CodeEditor` coordinator and TextKit lifecycle.
 - If both are blank, investigate AppKit/TextKit host setup and appearance.
 - If both display, but the app editor is blank, inspect `EditorPane` sizing,
   selected tab identity, and application state updates.
@@ -145,7 +145,8 @@ The full workspace and interactive terminal checks are separate. See
 [GitHub Actions](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions)
 also runs the samples on Linux independently of macOS availability. The Mac
 job checks the native editor, captures the sample workspace and builds Release.
-If the Intel pool is unavailable, use **Run workflow** and choose `macos-26`.
+The workflow defaults to Apple Silicon (`macos-26`). To check Intel, use
+**Run workflow** and choose `macos-26-intel`.
 To capture the same sample locally, run `CAPTURE_SAMPLE=1 Scripts/test_all.sh`
 and inspect `build/sample-workspace.png`.
 

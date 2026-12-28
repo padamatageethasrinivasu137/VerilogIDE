@@ -63,8 +63,16 @@ struct TerminalRegression {
 
     static func main() {
         guard CommandLine.arguments.count > 1 else { exit(2) }
+        // The probe is a standalone executable. Bound waits even if AppKit
+        // blocks the main thread before a modal action or assertion returns.
+        setbuf(stdout, nil)
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 180) {
+            FileHandle.standardError.write(Data("FAIL  native regression exceeded 180 seconds\n".utf8))
+            _exit(124)
+        }
+        print("Launching native regression host")
         _ = NSApplication.shared
-        NSApp.setActivationPolicy(CommandLine.arguments.contains("--editor-only") ? .accessory : .regular)
+        NSApp.setActivationPolicy(.regular)
         NSApp.finishLaunching()
         UserDefaults.standard.setVolatileDomain(["workspaces": [String](), "recentProjects": [String](),
                                                  "autoLaunchGTKWave": false, "autoSaveBeforeRun": true],
@@ -95,7 +103,6 @@ struct TerminalRegression {
                 if ProcessInfo.processInfo.environment["CAPTURE_SAMPLE"] == "1" {
                     try captureSample(app, scratch: root)
                 }
-                return
             }
             print("VerilogIDE regression complete")
         } catch {

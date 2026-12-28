@@ -3,9 +3,7 @@
 ## Scope
 
 This update focuses on editor/sidebar behavior, terminal interaction, simulation,
-cleanup, and source-project hygiene. The FPGA/Vivado workflows are intentionally
-left as they were; this pass does not claim to validate FPGA synthesis or board
-programming.
+cleanup, and source-project hygiene. Legacy FPGA sources remain isolated from the simulation interface.
 
 ## Integration changes
 
@@ -15,16 +13,16 @@ programming.
   diagnostics, search hits, and pending editor navigation before rebuilding the
   workspace snapshot. A successful rename selects the destination URL.
 - Selecting a file no longer forcibly re-focuses the sidebar. The production
-  `PlainTextEditor` requests first-responder status when it is created; sidebar
-  rename/delete shortcuts only run while the sidebar owns focus.
+  `CodeEditor` respects focus requests and active terminals. Sidebar shortcuts
+  require Explorer focus.
 - File-tree enumeration skips generated/build/vendor directories (`build`,
   `DerivedData`, `.build`, `node_modules`, `.git`) to avoid indexing thousands of
   derived files and installing unnecessary filesystem watchers.
-- Sidebar keyboard handling uses the current SwiftUI `onKeyPress(_:phases:action:)` API. The delete handler reads Command/Option from `KeyPress.modifiers`, so Command-Option-Delete is handled distinctly from Command-Delete.
+- `SidebarNativeHost` routes window-local key events to `SidebarKeyCommand`. Left and Right collapse and expand selected folders.
 - `Return` renames the selected sidebar item. `Command-Delete` asks to move the
   selected item to macOS Trash. `Command-Option-Delete` asks for permanent
   deletion. Both deletion paths explain the effect on unsaved open tabs.
-- The integrated terminal runs the macOS account login shell in a PTY.
+- The integrated terminal runs a login shell in a PTY. The default is the account shell.
   Each tab retains a selected pane. Splitting sets the direction for that tab.
 - Simulation indexes the nearest HDL project containing source and testbench
   folders rather than treating a workspace of sample projects as one design.
@@ -36,7 +34,8 @@ programming.
   menu action reviews legacy artifacts and empty output folders.
   It rechecks identity before removal, skips open files and preserves logs,
   diagnostics and history. Optional per-project retention limits compiler
-  builds to ten when older items remain eligible. Advisory locks coordinate
+  builds to a chosen count from 1 to 100 when older items remain eligible.
+  Advisory locks coordinate
   participating IDE processes. Close external simulators before cleaning.
 - Process execution closes the parent's duplicate pipe-write handles, handles a
   stop requested during process launch, and clears the current simulation handle
@@ -81,8 +80,8 @@ programming.
 
 SwiftTerm renders a persistent AppKit view per shell. The IDE owns forkpty,
 bounded DispatchIO reads, ordered writes, resizing and child reaping. The
-terminal settings tab selects a fixed-pitch font and 9–28 pt size. Open
-Terminal Here starts a new shell. Selecting files leaves existing shells
+Terminal settings control the fixed-pitch font, 9–28 pt size and bell. New panes
+use the selected shell and scrollback size. Open Terminal Here starts a new shell. Selecting files leaves existing shells
 in their current directories. Closing a terminal hangs up the PTY and signals
 only its owned shell. Intentionally detached jobs may outlive that shell.
 

@@ -4,7 +4,7 @@ SwiftUI previews use Apple's `#Preview` macro. The main window preview creates a
 in-memory `AppState`; the editor rendering lab provides two isolated previews:
 
 - **AppKit TextKit — Minimal Probe**: a plain `NSTextView` in an `NSScrollView`.
-- **Production CodeEditor**: the actual `CodeEditor` representable.
+- **Production EditorPane Text View**: the actual `CodeEditor` representable.
 
 Compare these previews in Xcode Canvas. If the minimal probe renders but the
 production editor does not, the fault is in the production editor wrapper,

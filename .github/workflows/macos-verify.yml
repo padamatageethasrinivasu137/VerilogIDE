@@ -10,7 +10,7 @@ on:
       runner:
         description: Choose a runner pool for manual verification
         type: choice
-        default: macos-26-intel
+        default: macos-26
         options:
           - macos-26
           - macos-26-intel
@@ -37,7 +37,7 @@ jobs:
           Scripts/verify_samples.sh
 
   verify:
-    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

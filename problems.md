@@ -15,6 +15,12 @@ Earlier observations are retained below for traceability.
 | Local sample histories and simulator products in app resources | Fixed in 6439501. Removed folder copy from Xcode resources and reject stale sample directories when packaging. | Recheck before adding new resources. |
 | Incidental text reached the foreground shell during a test | Temporary pane test now filters local non-Command typing in its own test window. Both terminal suites passed again. | Full foreground tests still need a logged-in desktop with stable focus. |
 
+### Native CI timeout
+
+The Intel run reached Debug but timed out inside the test host. See
+[Session 047](report.md#session-047) for the bounded launch and isolated
+fixture changes. Retest Intel separately from the default Apple Silicon job.
+
 ## Historical register
 
 Baseline: [840a338](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe). Updated 2026-12-13. P00 fixes implemented; runtime verification pending. P0 = potential data loss, core usability or release blocker; P1 = required correctness/quality. OPEN = needs work; VERIFY = suspected or runtime-dependent; FIXED requires a commit and regression evidence, not only a code change. Paths are relative to repository root.

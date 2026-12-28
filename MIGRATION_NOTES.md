@@ -1,4 +1,7 @@
-# Migration notes
+# Historical migration notes
+
+This records the original migration. For the current editor, see the
+[workspace guide](docs/user-guide.md) and [native verification results](report.md#session-046).
 
 This is a structural migration from the uploaded Swift Package executable into a
 native Xcode application project plus a local `VerilogIDECore` Swift package.
@@ -19,8 +22,7 @@ native Xcode application project plus a local `VerilogIDECore` Swift package.
 - Build script now invokes `xcodebuild` on the native Xcode project.
 
 ## Editor diagnosis
-The previous screenshots prove that the editor remains blank, but they do not
-prove the precise cause. Do not treat the structural migration as a rendering
+The original screenshots showed a blank editor. They did not establish the cause. Do not treat the structural migration as a rendering
 fix. Use the two previews in `EditorRenderingLab.swift` to isolate the failing
 layer before changing the TextKit implementation again.
 

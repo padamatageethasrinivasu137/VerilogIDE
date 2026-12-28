@@ -171,7 +171,7 @@ extension TerminalRegression {
     /// Render only the sample workspace view. No desktop capture or screen permission.
     static func captureSample(_ app: AppState, scratch: URL) throws {
         let fm = FileManager.default
-        let repo = URL(fileURLWithPath: fm.currentDirectoryPath, isDirectory: true)
+        let repo = scratch.appendingPathComponent("fixtures", isDirectory: true)
         let sample = repo.appendingPathComponent("Samples/mux2_demo")
         let root = scratch.appendingPathComponent("mux2_demo", isDirectory: true)
         let paths = ["src/mux/mux2.v", "testbench/mux2_tb.v"]

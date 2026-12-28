@@ -23,6 +23,13 @@ codesign --verify --strict --deep build/VerilogIDE.app
 | `VERIFY_GTKWAVE=1` | Add real GTKWave launch, focus, stale notice, fresh reopen and distinct VCD windows. Only owned test viewers are closed. Avoid live reload. |
 | `Scripts/build_app.sh` | Release configuration, license comparisons, no copied sample workspace and ad-hoc signature. The output stays in `build/`. |
 
+Both modes launch the temporary test host through LaunchServices.
+The host must print `VerilogIDE regression complete`. A missing marker,
+launch failure or 180-second host timeout fails the run. The timeout covers
+only the running probe, excluding Xcode and Swift compilation. CI streams
+progress so a stalled step can be identified. Apple Silicon is the default
+runner. The manual workflow also supports Intel.
+
 The native suites overlap. Record their individual counts, warnings and exits.
 A successful CI editor run does not cover the full terminal or GTKWave probes.
 

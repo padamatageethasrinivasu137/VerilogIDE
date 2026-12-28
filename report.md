@@ -7,7 +7,7 @@
 The native application and test checkpoint is `6439501e69853fadf55f99e859517f724e9a36dc`.
 The installed Apple Silicon build passed its local checks. Public release and
 owner acceptance remain open. [Session 046](#session-046) records the exact
-scope. See [testing](TESTING.md), [checklist](checklist.md), [defects](problems.md)
+scope. [Session 047](#session-047) covers follow-up verification. See [testing](TESTING.md), [checklist](checklist.md), [defects](problems.md)
 and [plan](plan.md). Earlier sessions describe the state at their respective revisions.
 
 ## Session 000 — planning and source baseline
@@ -512,3 +512,31 @@ Pre-existing recovery snapshots were left untouched and compared by hash.
   release publication or version tag. See the [full ledger](checklist.md)
   for remaining feature-level checks. Historical unchecked items are not
   evidence that a feature is absent or that it passed.
+
+## Session 047
+
+### Hosted verification follow-up
+
+The [Intel workflow for b127e9b](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/52234277826)
+passed Linux samples, 67 Mac core tests, eleven Mac sample checks and the
+Debug build. GitHub cancelled the job at its 30-minute limit with the
+native probe running. No output identified the pending check. That run
+did not reach the hosted Release build.
+
+Both test modes now use LaunchServices, stream progress on CI, fail after
+180 seconds in the running test executable and require a completion marker.
+Local profiling of an intermediate version found the native simulation
+blocked in Foundation while reading the working directory during process
+setup. The host now works with scratch copies of the HDL and exports only
+generated captures. The original GitHub timeout had insufficient logs to
+attribute it to the same cause. The default runner now matches the Apple
+Silicon development machine. The Intel runner remains selectable.
+
+The source and signed binary of the installed application are unchanged.
+The follow-up also corrects obsolete descriptions of the editor host,
+Explorer key routing, starter project and self-checking exercises.
+
+The revised native editor probe passed 109 checks twice locally, once
+in isolation and once in the complete Debug workflow with CI streaming.
+The second run also passed all 67 core tests, eleven sample checks and
+the Debug build. See local logs `host-probe.log` and `host-debug.log`.

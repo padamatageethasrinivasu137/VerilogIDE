@@ -3,8 +3,7 @@ import VerilogIDECore
 
 extension TerminalRegression {
     static func exerciseProjects(scratch: URL) throws {
-        let samples = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent("Samples/Exercises")
+        let samples = scratch.appendingPathComponent("fixtures/Samples/Exercises")
         let app = AppState(recoveryDirectory: scratch.appendingPathComponent("ExerciseRecovery"))
         for name in ["half_adder", "full_adder", "counter", "sequence_fsm", "alu"] {
             let root = scratch.appendingPathComponent(name)
@@ -40,6 +39,7 @@ extension TerminalRegression {
         app.openFile(design)
         guard let document = app.activeTab else { throw Failure(check: "open first") }
         document.text += "\n// synchronous save before run\n"
+        let firstState = app.activity
         app.runSimulation()
         try check("immediate Run captures unsaved editor text",
                   !document.isDirty && (try? Data(contentsOf: design)) == Data(document.text.utf8))
@@ -47,7 +47,14 @@ extension TerminalRegression {
         guard let other = app.activeTab else { throw Failure(check: "open second") }
         let secondState = app.activity
         app.bottomTab = .history
-        try wait("background run finishes") { !app.isBusy }
+        do {
+            try wait("background run finishes") { !app.isBusy }
+        } catch {
+            print("First project status:", firstState.statusText)
+            for line in firstState.logs[.sim] ?? [] { print(line.text) }
+            app.stopProcess()
+            throw error
+        }
         try check("project switch isolates waveform, history, panels and logs",
                   app.activity === secondState && app.lastVCD == nil && app.history.isEmpty &&
                   app.logs[.sim] == nil && app.diagnostics.isEmpty && app.bottomTab == .history &&

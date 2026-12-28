@@ -1,12 +1,11 @@
-# Learn with two included circuits
+# Learn with seven RTL exercises
 
 [Documentation home](../index.md) · [Quick start](../quick-start.md)
 
-Use a spare copy of [mux2_demo](../../Samples/mux2_demo). Both circuits are
-existing repository fixtures compiled/run by `Scripts/verify_samples.sh`.
-The truth tables below are expected values derived from the HDL; the current
-fixture script checks nonempty VCDs and declarations, not truth table
-assertions. Observe and compare the results yourself.
+Use a spare copy of [mux2_demo](../../Samples/mux2_demo). For the first two exercises,
+`Scripts/verify_samples.sh` checks simulation and waveform generation.
+Compare the observed results with the expected values yourself.
+The final five exercises have self-checking testbenches.
 
 ## Exercise 1 — AND gate
 
@@ -51,21 +50,16 @@ The added lines are a manual exercise, not an automated regression fixture.
 
 ## Try from a terminal
 
-From the VerilogIDE repository root, `Scripts/verify_samples.sh` verifies the
-existing MUX and AND-gate fixtures using Icarus in temporary directories.
-The checks passed at the [audited CI revision](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/51788103183/job/160103080768).
-The manual IDE walkthroughs for this documentation and the exercise edit
-still need to be repeated on a physical Mac.
-
-Next learning exercises (planned, not yet published/verified): half adder,
-full adder, sequential counter, FSM and ALU with assertion-based testbenches.
+From the repository root, run `Scripts/verify_samples.sh`. Icarus works
+on temporary copies. Look for `passed=11 failed=0`. See the
+[verification guide](../../TESTING.md) for the native app checks.
 
 ## Five self-checking SystemVerilog exercises
 
 Copy one [exercise folder](../../Samples/Exercises) to a temporary project.
 Open that folder, leave automatic source discovery on, open the design under
-`src` and press ⌘R. Expect `PASS` followed by the project name. Switch to
-Signals → Trace and select the signals you predicted.
+`src` and press ⌘R. Expect `PASS` followed by the project name. Check the signals
+you predicted in Signals, then switch to Trace.
 
 | Project | Check |
 | --- | --- |

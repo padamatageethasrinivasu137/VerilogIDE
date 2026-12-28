@@ -8,8 +8,8 @@ waveforms. It is a development build, not yet a supported stable release.
 
 1. [Install from source](installation.md) — requirements, tools, build and update.
 2. [Run your first simulation](quick-start.md) — a working multiplexer.
-3. [Learn with the included circuits](tutorials/basic-circuits.md) — a truth table,
-   deterministic AND-gate stimulus and a prediction exercise.
+3. [Learn with the included circuits](tutorials/basic-circuits.md) — an AND gate,
+   a multiplexer and five self-checking SystemVerilog projects.
 4. [Tour the workspace](user-guide.md) — Explorer, editor, panels and terminal.
 
 ## Reference

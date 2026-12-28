@@ -11,6 +11,7 @@ the maintainer. The [acceptance ledger](../checklist.md) records actual results.
 - Run `CAPTURE_SAMPLE=1 Scripts/test_all.sh`, `Scripts/verify_terminal.sh`,
   `VERIFY_GTKWAVE=1 Scripts/verify_terminal.sh` with a logged-in desktop and
   GTKWave, and `Scripts/build_app.sh`. Inspect warnings and failures.
+- Confirm the app resources contain no sample histories, generated binaries or waveforms. Recheck the local signature and compare both license files.
 - Review `build/sample-workspace.png` for legibility, accurate sample content
   and privacy. Check the actual toolbar, keyboard focus, tabs, resizing and
   accessibility on a Mac. Repeat [the student exercise](TRY_IT.md).

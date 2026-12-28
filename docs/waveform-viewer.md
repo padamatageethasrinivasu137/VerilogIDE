@@ -29,21 +29,40 @@ policy and actual published path.
 
 After a successful run open Signals in the bottom panel. Select the
 checkboxes for clock, control inputs, data and outputs of interest.
-Use All/None, Reorder and the up/down arrows. Duplicate logical names from
+Use Select All or Deselect All on the filtered list. Use Reorder and the up/down arrows to move signals. Duplicate logical names from
 different scopes may be represented by a preferred shallower declaration;
 the panel is not a complete hierarchical VCD browser. Clear resets the
 active waveform list. It is not a disk-delete command.
+
+## Read the native trace
+
+Open **Signals → Trace** after a simulation or **File → Inspect Waveform**
+for an existing VCD. Click or drag across a trace to place the shared
+cursor. Read values beside the names. For a bus, choose Hex, Binary,
+Signed or Unsigned. Unknown bits and high impedance can prevent numeric
+conversion. The preview preserves logic states where a number is unavailable.
+
+Zoom in around the cursor. Use Earlier and Later to pan, and Fit to
+restore the time range. Multiply the tick by the displayed timescale.
+For example, tick 30,000 at 1 ps is 30 ns. A time-zero dump can still
+have useful initial values.
+
+![Native trace for mux2](sample-trace.png)
+
+The reader limits the preview to 100,000 changes or 4 MiB of stored value
+text. At a cutoff the viewer stops inferring values. Large headers (over
+32 MiB) and unsupported VCD records may be rejected. Use an external
+viewer for the complete recording. Inspect only trusted files.
 
 ## Plot in GTKWave
 
 Install GTKWave separately and set its executable/application path in
 Settings > Tools if automatic detection does not find it.
-After a valid VCD, click Open in Signals, Waveform in the toolbar, or
+After a valid VCD, click GTKWave in Signals, Waveform in the toolbar, or
 Build > Open Waveform (Command-Shift-W). The IDE can also launch GTKWave
-automatically after success (Settings > General). Inspect the rising/falling
+automatically after success (Settings > Simulation > Behavior). Inspect the rising/falling
 edges and the displayed time range in the external viewer. Use GTKWave's
-own controls for zoom, signal radix and cursors. VerilogIDE does not
-currently provide a native graphical waveform plot.
+own controls for zoom, signal radix and cursors. The IDE can prepare up to 400 selected signals for GTKWave.
 
 For `mux2_demo`, inspect `clk`, `sel`, `a[1:0]` (or separate bits)
 and `y`. Compare y to the input selected by sel after signals settle.
@@ -55,11 +74,12 @@ The clock toggles every 5 ns. At the deterministic stimuli in
 A **Previous** label means the displayed file is from an earlier run; it
 does not prove the latest compile/run emitted a waveform. Check the
 Simulation log and file name. A run-specific path is possible when the
-standard destination is not verified as owned. The IDE attempts viewer reuse
-and refresh for an existing waveform; not every GTKWave build acknowledges
-a reload. If asked, use Reload Waveform in GTKWave and confirm the time
-range and signal values changed. Close unrelated viewer windows manually.
+standard destination is not verified as owned. If GTKWave is already open at that path, the IDE tries to bring it forward.
+It can still display earlier transitions or an earlier signal selection. A
+warning identifies this case. Check the fresh native trace first. Close
+the old viewer, then choose GTKWave again to see the new VCD. The IDE
+avoids live reload because it crashed a tested macOS GTKWave 3.4.0 build.
+Detached launchers and independently opened windows may evade tracking.
 
-A new waveform screenshot from the accepted Mac build and a full manual
-viewer refresh/zoom walkthrough remain pending. See
-[troubleshooting](troubleshooting.md) for missing GTKWave or invalid VCD.
+Use **Waveform actions → Read VCD Again** to reread the file in the IDE.
+This does not send commands to GTKWave. See [troubleshooting](troubleshooting.md).

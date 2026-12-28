@@ -53,7 +53,7 @@ edges and uses `$monitor` to print changes. The final `$finish` ends simulation.
 - Simulation: look for compiler/runtime messages and monitor lines such as
   `t=... a[0]=... a[1]=... sel=... y=...`. Values vary with the stimulus.
 - Problems: select any diagnostic with a file location to jump to that line.
-- Signals: select and reorder signal names; Open starts GTKWave if installed.
+- Choose **Signals**, check the signals to inspect, then select **Trace**. Use **Fit** to see the whole time range.
 - The expected first successful waveform under default settings is
   `simulation/waveform.vcd`. An existing unknown destination may produce a
   different run-specific name.

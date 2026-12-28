@@ -10,8 +10,7 @@
   independently retested here.
 - Git and Icarus Verilog (`iverilog` compiler and `vvp` runtime).
 - Internet access for initial Xcode package resolution and tool installation.
-- GTKWave is optional for plotting waveforms. The IDE's Signals list can
-  inspect available signal names without GTKWave.
+- GTKWave is optional. Signals → Trace displays a native VCD preview.
 
 There is no signed, notarized stable installer yet. Linux runs sample checks
 but does not run the macOS app; Windows is not a supported app platform.
@@ -60,7 +59,7 @@ open VerilogIDE.xcodeproj
 
 In Xcode, select the VerilogIDE scheme and My Mac destination, then Run
 (Command-R in Xcode). Allow Xcode to resolve SwiftTerm before building.
-For an unsigned local Release build, from the repository root:
+For an ad-hoc signed local Release build, from the repository root:
 
 ```sh
 Scripts/build_app.sh
@@ -71,6 +70,10 @@ The script builds locally and copies the bundle to `build/VerilogIDE.app`;
 it does not install into Applications. If you cannot launch a locally
 built app, diagnose the Xcode error or macOS security message instead of
 disabling system-wide security. See [troubleshooting](troubleshooting.md).
+
+Verify the local signature with `codesign --verify --deep --strict build/VerilogIDE.app`.
+The build script checks both license files and leaves Applications unchanged.
+Ad-hoc signing does not provide Developer ID or notarization.
 
 ## 3. Verify tools inside VerilogIDE
 
@@ -95,6 +98,12 @@ preserve your changes before updating. If a new build fails, retain the last
 working app or open a separate checkout at its known-good commit. Do not use
 a destructive Git reset to fix a build. Review the [release checklist](RELEASE.md)
 for candidate install/update checks.
+
+For a local installation, first test the built app on a copy of a sample.
+Quit VerilogIDE and archive the old app outside Applications. Check that
+the archive extracts correctly before replacing the app. Recheck the
+signature and launch the installed path explicitly. If a smoke test fails,
+quit and restore the verified archive. Preserve preferences and recovery data.
 
 No purchase or license key is required for VerilogIDE. Third-party tools
 have their own licenses; see [third-party notices](../THIRD_PARTY_NOTICES.md).

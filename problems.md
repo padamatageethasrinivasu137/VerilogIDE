@@ -1,5 +1,22 @@
 # VerilogIDE — defect and risk register
 
+## Current findings · Session 046
+
+These findings supersede earlier status notes for the same behavior. See the
+[verification record](report.md#session-046) and [remaining acceptance checks](checklist.md).
+Earlier observations are retained below for traceability.
+
+| Issue | Result | Remaining risk |
+| --- | --- | --- |
+| GTKWave macOS live reload SIGSEGV | Mitigated in 3f13b82. No live reload requests. Native trace refreshes, a warning explains external staleness and close/reopen was tested. | The external GTKWave 3.4.0 crash is unresolved. Detached processes, unrelated windows and other builds need independent checks. |
+| Keyboard opens the palette or search with Open Folder focused | Fixed in 6439501. Retested automatic input focus, arrow selection, Escape, source match and folder disclosure. | Physical layouts, input methods and accessibility combinations remain open. |
+| Light syntax ink was faint | Changed in 6439501. Both normal appearances pass the 4.5:1 token contrast regression. | Other controls, high contrast and full VoiceOver checks remain open. |
+| Runtime errors with zero exit | 6439501 detects common failure prefixes and preserves prior waveforms on failure. | Arbitrary output text and nonstandard assertion formats cannot be interpreted reliably. |
+| Local sample histories and simulator products in app resources | Fixed in 6439501. Removed folder copy from Xcode resources and reject stale sample directories when packaging. | Recheck before adding new resources. |
+| Incidental text reached the foreground shell during a test | Temporary pane test now filters local non-Command typing in its own test window. Both terminal suites passed again. | Full foreground tests still need a logged-in desktop with stable focus. |
+
+## Historical register
+
 Baseline: [840a338](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe). Updated 2026-12-13. P00 fixes implemented; runtime verification pending. P0 = potential data loss, core usability or release blocker; P1 = required correctness/quality. OPEN = needs work; VERIFY = suspected or runtime-dependent; FIXED requires a commit and regression evidence, not only a code change. Paths are relative to repository root.
 
 | ID | Priority | State | Evidence / symptom | Acceptance or linked task |

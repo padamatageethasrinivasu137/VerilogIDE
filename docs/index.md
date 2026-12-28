@@ -27,16 +27,10 @@ waveforms. It is a development build, not yet a supported stable release.
 
 ## Status and evidence
 
-These guides describe the implementation audited at commit
-[`0904308`](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/0904308dedeb7b309910977688af8f1e4e315ef8).
-The existing six fixture checks passed on [Linux CI](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/51788103183/job/160103080768)
-at that revision. This establishes Icarus fixture compilation/run and VCD
-generation where applicable, not a full IDE UI or functional assertion suite.
-
-Native keyboard, accessibility, window resizing, fresh-install and recovery
-acceptance remain in the [acceptance ledger](../checklist.md). Screenshots
-will be refreshed from the accepted release candidate. The existing workspace
-image is an earlier native CI capture, not a current release screenshot.
+See the [verification matrix](../TESTING.md), [development report](../report.md)
+and [acceptance ledger](../checklist.md) for the difference between tested
+behavior and pending owner checks. The [trace capture](sample-trace.png)
+comes from the development build on Apple Silicon.
 
 For feedback see [Try it](TRY_IT.md), [Contributing](../CONTRIBUTING.md)
 and [Security](../SECURITY.md). For the release status see

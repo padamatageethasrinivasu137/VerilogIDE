@@ -12,7 +12,7 @@
 | [Models](../VerilogIDE/Models) | UI-facing models and find/replace |
 | [Views](../VerilogIDE/Views) | Workspace panels and sheets/settings |
 | [Terminal](../VerilogIDE/Terminal) | SwiftTerm view integration and PTY session lifecycle |
-| [VerilogIDECore](../Packages/VerilogIDECore) | Local Swift package: indexing, project safety, simulation, artifacts, process execution, diagnostics and VCD metadata |
+| [VerilogIDECore](../Packages/VerilogIDECore) | Local Swift package: indexing, project safety, simulation, artifacts, process execution, diagnostics, VCD declarations and trace data |
 | [Samples](../Samples) | Positive and negative HDL fixtures |
 | [Scripts](../Scripts) | Build and regression entry points |
 
@@ -20,8 +20,13 @@ A simulation goes from a menu/toolbar command to AppState.runSimulation:
 save (if enabled), find the project, snapshot preferences, build a source
 index and select a testbench. The core simulation service resolves tools,
 invokes Icarus and VVP, validates and publishes output with artifact identity
-checks. AppState publishes diagnostics, logs and VCD state to the panels;
-GTKWave is an external process. The IDE owns terminal PTY handling while
+checks. AppState publishes diagnostics, logs and VCD state to the panels.
+The VCD reader bounds native preview data and supplies the Signals panel.
+GTKWave is an external process. A live viewer can hold an older file after
+publication replaces that path. Reuse it with a warning and never send an
+in-process reload request. Test with [the verification matrix](../TESTING.md).
+
+The IDE owns terminal PTY handling while
 SwiftTerm provides rendering/emulation. FPGA implementation is retained in
 source, but outside the current user-visible release scope.
 
@@ -34,11 +39,11 @@ tree. From the repository root:
 | Check | Command |
 | --- | --- |
 | Core unit tests | `swift test --package-path Packages/VerilogIDECore` |
-| Six independent sample checks | `Scripts/verify_samples.sh` |
+| Eleven independent sample checks | `Scripts/verify_samples.sh` |
 | Core, samples, native Debug, editor-only probe | `Scripts/test_all.sh` |
 | Full native terminal/workspace regression after Debug | `Scripts/verify_terminal.sh` |
 | Include external GTKWave check, logged-in desktop | `VERIFY_GTKWAVE=1 Scripts/verify_terminal.sh` |
-| Unsigned Release and license bundle checks | `Scripts/build_app.sh` |
+| Ad-hoc signed Release and license bundle checks | `Scripts/build_app.sh` |
 | Capture sample workspace in native probe | `CAPTURE_SAMPLE=1 Scripts/test_all.sh` |
 
 The full terminal probe needs a macOS desktop and its listed shell utilities

@@ -4,11 +4,9 @@
 
 ## Workspace tour
 
-![Earlier native CI sample capture: Explorer on the left and HDL editor in the main workspace](sample-workspace.png)
+![Native workspace with the mux2 testbench and Problems panel](sample-workspace.png)
 
-This is an earlier real sample-workspace capture, not the latest toolbar or
-Explorer layout. Updated screenshots of each panel, settings, dialogs and
-waveform viewer are pending the accepted macOS UI revision.
+This capture shows the development build’s content area. The macOS toolbar sits above it.
 
 | Area | Purpose |
 | --- | --- |
@@ -48,12 +46,11 @@ problematic punctuation. See the [shortcut reference](keyboard-shortcuts.md).
 - Problems: compiler/tool diagnostics; select a row with a file location.
 - Simulation: compiled/run output and current or previous waveform status;
   Copy All copies simulation log text, Clear clears it.
-- Signals: available VCD declarations; choose and reorder before opening
-  GTKWave. Clear removes the active waveform selection/list from the view.
+- Choose **Signals** to filter and order VCD signals. Switch to **Trace** to inspect values at a shared cursor. GTKWave is optional. Clearing the panel keeps the file.
 - Tool Output: additional tool logs.
 - Simulation History: records for the project; clearing history is a separate
   action from cleaning files.
-- Find in Files: search within project files and choose a result.
+- Find in Files: search project files including unsaved edits. Choose a matching line to select its first match.
 
 The eraser clears the current panel's relevant state; check the panel first.
 To remove generated files, use [reviewed Clean](project-management.md#clean-generated-files)

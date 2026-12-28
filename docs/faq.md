@@ -20,9 +20,7 @@ even though legacy implementation files remain in the source tree.
 SystemVerilog 2012. The actual language feature set depends on the installed
 Icarus version. Editor completion/indexing is not a full compiler.
 
-**Do I need GTKWave?** No for compilation or text logs. GTKWave is required
-for the external graphical waveform workflow. Signals lists available
-declarations for selection and order; it is not a native waveform plot.
+**Do I need GTKWave?** No. Use **Signals → Trace** for a bounded native VCD preview. GTKWave is useful for exploring a full large trace.
 
 **Can I open an existing HDL project?** Yes, open the enclosing folder and
 configure dependencies/top as needed. A conventional source/testbench

@@ -1,6 +1,18 @@
 # VerilogIDE development notes
 
-These changes are on the development branch. A stable version has yet to be published.
+These changes are on main. A stable version has yet to be published.
+
+## Local 0.9.0 development build
+
+- Inspect VCD values and zoom in Signals → Trace. A stale GTKWave window
+  must be closed before opening the updated file in a fresh viewer.
+- Configure compilation, runtime and display separately. Project overrides
+  stay local. New editor, workspace and terminal controls are listed in
+  [Settings](settings.md).
+- Check runtime failures even on a zero simulator exit. Run the
+  [five RTL exercises](tutorials/basic-circuits.md) to explore the workflow.
+- Recovery, conflict checks, safe moves and reviewed cleanup protect edits
+  and unowned files. Review [project management](project-management.md).
 
 ## Typing HDL on macOS
 
@@ -15,7 +27,7 @@ These changes are on the development branch. A stable version has yet to be publ
 ## Testing and onboarding
 
 - A native input check mounts the production editor, exercises both quote
-  keys and verifies the bound document. The six sample checks also run
+  keys and verifies the bound document. The eleven sample checks also run
   independently on Linux.
 - The [quick start](../README.md#quick-start) and [mux exercise](TRY_IT.md)
   walk through a simulation using only files in the repository.

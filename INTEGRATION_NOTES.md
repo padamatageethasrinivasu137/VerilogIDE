@@ -96,11 +96,12 @@ working directories. It does not install or replace the application.
 The probe also runs Icarus and exercises the native Clean dialog in a temporary
 project. Run `VERIFY_GTKWAVE=1 Scripts/verify_terminal.sh` with a logged-in
 desktop to include a real GTKWave launch, rerun and focus check. It only asks
-a verified child viewer to quit. See report.md for coverage and limitations.
+a verified child viewer to quit. The check covers same-path stale warnings, clean reopen and a second VCD. Never trigger live reload. The [test matrix](TESTING.md) separates native checks from CI. See report.md for coverage and limitations.
 
-## Install
+## Legacy source overlay
 
-Run the included installer from the extracted update directory:
+For normal builds and app updates follow [installation](docs/installation.md).
+The command below overlays an extracted source archive onto an existing checkout and clears build caches. Use only on a disposable copy.
 
 ```bash
 Scripts/install_update.sh "$HOME/desktop/projects/VerilogIDE_Native_Xcode"

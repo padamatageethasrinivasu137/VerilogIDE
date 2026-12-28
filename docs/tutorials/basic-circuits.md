@@ -34,7 +34,7 @@ settings and no conflicting existing file, the requested VCD is
 | 20–30 ns | 1 | 0 | 0 |
 | 30–40 ns | 1 | 1 | 1 |
 
-Run and inspect a, b and y in GTKWave. The testbench does not print a truth
+Run and inspect a, b and y in Signals → Trace or GTKWave. The testbench does not print a truth
 table by default; the waveform is the evidence to inspect. At a transition,
 read the settled value immediately after the event.
 
@@ -59,3 +59,23 @@ still need to be repeated on a physical Mac.
 
 Next learning exercises (planned, not yet published/verified): half adder,
 full adder, sequential counter, FSM and ALU with assertion-based testbenches.
+
+## Five self-checking SystemVerilog exercises
+
+Copy one [exercise folder](../../Samples/Exercises) to a temporary project.
+Open that folder, leave automatic source discovery on, open the design under
+`src` and press ⌘R. Expect `PASS` followed by the project name. Switch to
+Signals → Trace and select the signals you predicted.
+
+| Project | Check |
+| --- | --- |
+| [Half adder](../../Samples/Exercises/half_adder) | Four input combinations and carry |
+| [Full adder](../../Samples/Exercises/full_adder) | Eight input combinations, with a separate half-adder source |
+| [Counter](../../Samples/Exercises/counter) | A three-bit instance wraps from seven to zero, then holds at two |
+| [Sequence FSM](../../Samples/Exercises/sequence_fsm) | Overlapping `101` matches in `10101101` |
+| [ALU](../../Samples/Exercises/alu) | All 1,024 combinations of operation and two four-bit inputs |
+
+To exercise failure handling in your disposable counter copy, change the
+final hold check from `q !== 2` to `q !== 3`. Save and rerun. Follow the
+failure location in Problems, restore 2 and run again. A previous waveform
+is useful evidence of the earlier run only.

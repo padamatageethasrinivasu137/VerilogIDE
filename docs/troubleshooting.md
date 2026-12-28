@@ -15,7 +15,7 @@ build. In Terminal, record the app's checkout commit with
 | SwiftTerm cannot resolve | Check network/package resolution in Xcode and retry. Preserve the pinned dependency; do not substitute unknown source. |
 | Icarus not found | Run `command -v iverilog` and `command -v vvp`; install if absent and enter paths in Settings > Tools. |
 | GTKWave unavailable | Install a compatible macOS viewer separately or disable auto-launch and use Simulation/Signals. |
-| Local unsigned build cannot launch | Check Xcode build and exact macOS message. Do not switch off Gatekeeper or other system protections globally. |
+| Local ad-hoc signed build cannot launch | Check Xcode build and exact macOS message. Do not switch off Gatekeeper or other system protections globally. |
 
 See the [installation guide](installation.md) for the supported source build.
 
@@ -43,7 +43,8 @@ reported as PASS when the expected failure is correctly observed.
 | --- | --- |
 | No waveform | Check for a successful run and `$dumpfile` / `$dumpvars` in the testbench; choose the generated wrapper if applicable. |
 | Previous waveform label | The last run did not replace the old waveform. Read the current simulation output; check the actual new file path. |
-| GTKWave shows old transitions | Try its Reload Waveform command; compare the time range, signal list and VCD filename with the latest run. |
+| GTKWave shows old transitions | Close the old viewer and open the latest VCD from Signals. Verify the filename and time range. |
+| GTKWave exits with SIGSEGV | Use Signals → Trace. Turn off automatic GTKWave launch under Settings → Simulation → Behavior. Avoid live reload on affected versions. Preserve the crash report, GTKWave version and a minimal nonprivate VCD for investigation. |
 | Unexpected output filename | An existing file could not be verified as an IDE-owned artifact; look for a run-specific VCD. Do not manually delete unknown files just to force the common name. |
 | Unknown (x) value | Initialize stimulus, check the reset and clock, widths, connections and driving logic; an undriven/uninitialized signal may be unknown. |
 

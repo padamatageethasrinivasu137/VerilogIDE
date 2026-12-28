@@ -15,12 +15,12 @@ The official project is intended to remain free; MIT also allows commercial reus
 
 **New here?** Start with the [documentation home](docs/index.md), then follow the
 [installation guide](docs/installation.md) and [first simulation walkthrough](docs/quick-start.md).
-Learn with [two included circuits](docs/tutorials/basic-circuits.md) or consult
+Learn with [the included circuits and self-checking RTL exercises](docs/tutorials/basic-circuits.md) or consult
 [troubleshooting](docs/troubleshooting.md).
 
-![Earlier native CI capture of VerilogIDE source editor and project explorer showing the mux2 testbench on macOS](docs/sample-workspace.png)
+![Native mux2 simulation with selected traces and time cursor](docs/sample-trace.png)
 
-*Earlier native CI sample capture. Updated release-candidate screenshots are pending.*
+*The native [trace viewer](docs/waveform-viewer.md) shows the mux2 testbench in a disposable project. GTKWave is optional.*
 
 ## Quick start
 
@@ -36,17 +36,17 @@ open VerilogIDE.xcodeproj
 ```
 
 Choose the **VerilogIDE** scheme and **My Mac** destination, then press ⌘R
-in Xcode. To create a local unsigned build instead, use
+in Xcode. To create a local ad-hoc signed Release build instead, use
 `Scripts/build_app.sh`. Its output is `build/VerilogIDE.app`.
 
 ## First simulation
 
-1. In VerilogIDE press **⇧⌘O** and select the [mux2_demo](Samples/mux2_demo) folder.
+1. Make a [working copy](docs/quick-start.md) of [mux2_demo](Samples/mux2_demo) from the checkout. In VerilogIDE press **⇧⌘O** and select the copy.
 2. Open [mux2_tb.v](Samples/mux2_demo/testbench/mux2_tb.v) in the explorer.
    Press **⌘R**. If prompted, select `mux2_tb`.
 3. Check the Simulation panel for changes to `a`, `sel` and `y`. The design
    selects `a[0]` when `sel` is zero and `a[1]` when it is one.
-4. Inspect Signals or press **⇧⌘W** with GTKWave installed. For a first run
+4. Choose **Signals → Trace** or press **⇧⌘W** with GTKWave installed. For a first run
    in a clean checkout, look for `simulation/waveform.vcd`.
 
 Only run trusted projects. The simulator and terminal use your account's
@@ -75,6 +75,10 @@ endmodule
 | --- | --- |
 | Show completions | Control-Space |
 | Go to module definition | F12 or ⌥⌘G |
+| Go to line | ⌥⌘L |
+| Find in Files | ⇧⌘F |
+| Show or hide Explorer | ⌘B |
+| Open command palette | ⇧⌘P |
 | New terminal | ⌘T |
 | Stop simulation | ⌘. |
 | Show or hide the bottom panel | ⌘J |
@@ -87,6 +91,8 @@ See [contributing](CONTRIBUTING.md) for focused checks and [release preparation]
 for the remaining review steps. FPGA workflows are outside the current scope.
 
 ## Documentation
+
+[Changes](CHANGELOG.md) · [Progress](PROGRESS.md) · [Verification](TESTING.md)
 
 | For users | For contributors |
 | --- | --- |
@@ -131,8 +137,8 @@ For the complete baseline gate on macOS (Xcode, Swift and Icarus installed):
 Scripts/test_all.sh
 ```
 
-This runs core tests and six isolated Icarus checks, builds Debug, then
-opens a temporary window to test quote entry in the production editor.
+This runs core tests and eleven isolated Icarus checks, builds Debug, then
+tests editor input, file safety, project switching and simulations in a temporary native app. See [testing](TESTING.md).
 The full workspace and interactive terminal checks are separate. See
 [the test matrix](CONTRIBUTING.md#before-proposing-a-change).
 
@@ -174,7 +180,7 @@ The terminal uses [SwiftTerm v1.10.1](https://github.com/migueldeicaza/SwiftTerm
 
 Open a source or testbench and check the project path in Settings →
 Simulation. Choose **Save for Project** to store local overrides or **Use
-Defaults** to remove them. With no project open, use **Save Defaults**.
+Defaults** to remove them. Choose **Defaults for all projects** to edit shared values.
 Leave Top module and Ordered sources blank for automatic detection. To override
 the order, list the files in compiler order, including the testbench.
 Quote paths with spaces, for example `"rtl files/adder.sv" tb/adder_tb.sv`.
@@ -189,7 +195,8 @@ log for extra files retained under the run's build directory.
 The IDE validates a new waveform before publishing it. If the target already
 exists and ownership cannot be verified, look for `wave-<run>.vcd` in the
 same folder. **Previous** marks results from an earlier run. If GTKWave
-doesn't confirm a refresh, use **Reload Waveform** in GTKWave.
+shows an old trace, close that viewer and open the new VCD from Signals.
+Use the native Trace view to inspect reruns without restarting GTKWave.
 
 ### Reviewing Clean
 
@@ -201,8 +208,8 @@ This uses content recognition. It can include files produced by other tools.
 Cancel if any listed file should be kept. Open files, links, custom settings
 and unrecognized entries are protected.
 
-To bound compiler output, enable **Keep only the latest 10 verified compiler
-builds** in Settings → Simulation and save for this project. It starts off.
+To bound compiler output, enable **Prune older verified compiler builds after success**
+in Settings → Simulation → Runtime. Choose 1–100 builds and save for this project. It starts off.
 After a successful run the IDE removes unchanged older compiler binaries,
 generated wrappers and their empty run folders. It keeps waveforms, history,
 unknown files and additional testbench output.
@@ -212,6 +219,6 @@ unknown files and additional testbench output.
 Use ⌘T for a new tab and the two split buttons to arrange up to four panes
 side by side or above one another. The latest split direction applies to
 the whole tab. Drag the dividers to resize. Settings → Terminal changes the
-font and size. With a terminal focused, ⌘F searches a read-only snapshot of
+font, size and bell. Shell and scrollback settings apply to new panes. With a terminal focused, ⌘F searches a read-only snapshot of
 its scrollback. Reopen Find to include newer output. ⌘K clears the selected
 pane outside full-screen programs. ⌘W closes the focused pane.

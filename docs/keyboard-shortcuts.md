@@ -15,10 +15,13 @@ and keyboard-layout acceptance is still pending for some combinations.
 | Command-O | Open File |
 | Command-Shift-O | Open Folder |
 | Command-S / Command-Shift-S | Save / Save All |
-| Command-W | Close active editor tab or focused terminal pane |
+| Command-W | Close the auxiliary window, active editor tab or focused terminal pane |
 | Command-R | Run simulation |
 | Command-period | Stop process |
 | Command-Shift-W | Open Waveform |
+| Command-comma | Open Settings |
+| Command-B | Show or hide Explorer |
+| Command-Option-L | Go to line |
 | Command-J | Toggle bottom panel |
 | Command-Shift-P | Command palette |
 | Command-Shift-F | Find in Files |
@@ -46,7 +49,10 @@ and keyboard-layout acceptance is still pending for some combinations.
 
 | Shortcut | Action |
 | --- | --- |
+| Left / Right | Collapse / expand the selected folder |
 | Return | Rename selected item |
+| Command-C / X / V | Copy, cut or paste files |
+| Command-D / A | Duplicate selection or select visible items |
 | Command-Delete | Move selected item to Trash, with confirmation |
 | Command-Option-Delete | Permanently delete selected item, with confirmation |
 

@@ -68,8 +68,8 @@ Build > Review Legacy Simulation Files action uses content recognition,
 which can also match files produced outside the IDE. Use it particularly
 carefully. It is not a general project reset.
 
-Settings > Simulation has an opt-in setting to keep only the latest 10
-verified compiler builds; it removes eligible unchanged older compiler
+Settings > Simulation > Runtime can keep 1–100 verified compiler builds
+per project (off by default, initially 10 when enabled). It removes eligible unchanged older compiler
 binaries/wrappers and empty run folders after a successful run. It does not
 cap total disk space or remove all historical output.
 

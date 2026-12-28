@@ -67,7 +67,7 @@ Baseline: 840a338, 2026-12-13. P00–P02 acceptance pending. P03–P05 have part
 - [ ] WAVE-01 Validate VCD, handle missing/invalid/time-zero/large headers, signal metadata and ordering. Session 036 real time-zero and nested VCD passed.
 - [ ] WAVE-02 Reliable GTKWave launch/save config and zoom, optional dependency; helpful manual open if absent. P00 owner GTKWave retest passed: four ordered signals displayed, full 0–165 ns range. Failure-path CI regression and broader coverage pending.
 - [ ] WAVE-03 Old waveform distinct from current run; no stale success after fail, stop or clean. Session 036 verified prior label after failed save and reset after confirmed Clean.
-- [ ] WAVE-04 One viewer per canonical VCD path across source/testbench tabs and reruns; in-place reload/raise, different VCDs independent, closed viewer reopened. Owner confirms duplicate prevention; native foreground activation fix implemented; owner confirms foreground activation works; automatic reload remains unacknowledged.
+- [ ] WAVE-04 One viewer per canonical VCD path across source/testbench tabs and reruns; safe foreground activation, stale notice and close/reopen, different VCDs independent, closed viewer reopened. Owner confirms duplicate prevention; native foreground activation fix implemented; owner confirms foreground activation works; automatic reload remains unacknowledged.
 - [ ] WAVE-05 Default full-range Zoom Fit on opening; generated save-file fallback for affected GTKWave builds, owner retest pending.
 - [ ] P04-GATE Actual Icarus regression scenarios (valid, invalid, missing/multiple TB, wrapper, timeout, stop, spaces, SV).
 
@@ -91,7 +91,7 @@ Baseline: 840a338, 2026-12-13. P00–P02 acceptance pending. P03–P05 have part
 - [ ] P06-GATE Owner reference and integrated workflow verified.
 
 ## P07 — release
-- [ ] REL-01 Core suite passes on macOS; sample script and real simulation integration tests pass.
+- [x] REL-01 Core suite, sample script and real simulation integration passed on macOS. See [Session 046](report.md#session-046).
 - [ ] REL-02 Xcode Debug and Release builds pass; native UI acceptance evidence recorded at tested SHA.
 - [ ] REL-03 Clean install/update, first launch, missing tools, permissions, quit/relaunch and recovery tested; README updated.
 - [ ] REL-04 All P0/P1 defects closed with evidence or owner-approved non-blocking exceptions; no data-loss exception.
@@ -190,4 +190,14 @@ Session 036 — P04 implemented and unit tested in part. Debug and Release built
 
 ### Session 045 follow-up
 
-- [ ] CLEAN-06. On a disposable copy with an original dump and two timestamped dumps, check that legacy review starts empty. Select one, cancel confirmation and verify all three survive. Repeat and confirm only that one disappears. See [Session 045](report.md#session-045).
+- [x] CLEAN-06. On a disposable copy with an original dump and two timestamped dumps, check that legacy review starts empty. Select one, cancel confirmation and verify all three survive. Repeat and confirm only that one disappears. See [Session 045](report.md#session-045) and [Session 046](report.md#session-046).
+
+### Session 046 — verified subsets
+
+[Evidence and exceptions](report.md#session-046) · [Repeat the checks](TESTING.md)
+
+- [x] Run five disposable RTL exercises through both Icarus and the native controller.
+- [x] Check zero-exit runtime errors, explicit settings, recovery conflicts, moving dirty documents and protected deletion.
+- [x] Verify keyboard entry focus, folder arrows, Settings persistence and numeric cursor values in the running app.
+- [x] Verify real GTKWave launch, focus, stale notification, clean reopen and separate files without requesting reload.
+- [ ] Complete the remaining owner, accessibility, physical shortcut, fresh-install and platform checks. The earlier phase gates remain in force.

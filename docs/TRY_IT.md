@@ -22,7 +22,7 @@ copy of the source/testbench files (not the version-controlled fixtures). Record
    the simulation and compare the displayed values with your prediction.
    The expected values are 0 followed by 1.
 4. Check the last transitions in the waveform. If a viewer still shows the
-   previous run, use **Reload Waveform** in GTKWave.
+   previous run, check **Signals → Trace**. Close the old GTKWave window and open the new VCD.
 
 If anything was confusing, [share feedback](https://github.com/padamatageethasrinivasu137/VerilogIDE/issues/new/choose).
 Include your environment, the first step that differed, what you expected

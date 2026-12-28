@@ -2,13 +2,13 @@
 
 ## Current handoff
 
-- Date: 2026-12-25
-- Branch: main (direct implementation checkpoints authorized by owner)
-- Source baseline: [840a338cae41295f5c32a383ada9d07668f87cbe](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe)
-- Current phase: P06 integration with a CLEAN-06 follow-up. Earlier acceptance gates remain open.
-- Next action: check selective legacy cleanup on a disposable project, then continue native integration and visual acceptance. ED-22 physical keyboard checks remain open.
-- Governing files: [plan.md](plan.md), [checklist.md](checklist.md), [problems.md](problems.md).
-- Release target: v1.0.0 simulation-focused native macOS IDE, matching owner's approved dark workspace reference.
+**2026-12-28 · main · local build 0.9.0 (20261228.1)**
+
+The native application and test checkpoint is `6439501e69853fadf55f99e859517f724e9a36dc`.
+The installed Apple Silicon build passed its local checks. Public release and
+owner acceptance remain open. [Session 046](#session-046) records the exact
+scope. See [testing](TESTING.md), [checklist](checklist.md), [defects](problems.md)
+and [plan](plan.md). Earlier sessions describe the state at their respective revisions.
 
 ## Session 000 — planning and source baseline
 
@@ -386,3 +386,129 @@ Reviewed the five uploaded 1× PNGs. Ready appears below Explorer with position,
 - Test a real Icarus collision, receipt loss, selective cleanup and replacement after preview. Native checks exercise initially unchecked and independent choices. Manual confirmation and cancellation remain open. No owner files were touched.
 
 [Actions 51811194393](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/51811194393) passed at [9b32287](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/9b322872ade7601d3fc0d3a0b2386ecd25ca8f08). Intel macOS passed 53 core tests, six Icarus fixtures, 32 native checks and unsigned Debug and Release builds. Linux samples passed. The collision test confirmed a fresh timestamped output with a valid receipt is eligible. After simulated receipt loss, verified Clean offered nothing, selective review removed only the chosen file and replacement after preview was skipped. Native checkbox checks passed. This does not reproduce the cause on the owner's Mac.
+
+
+## Session 046
+
+### Continuity and scope
+
+Resumed local main at `3f13b82` with four commits ahead of GitHub `f137340`.
+Preserved the local commit graph, working diff and untracked settings source
+in a verified, ignored local snapshot before continuing. No project reset or
+sample cleanup was used. Test workspaces were independent disposable copies.
+
+The retained checkpoints cover the app icon and package resolution, project
+creation, testbench generation, document recovery, per-project activity,
+native VCD preview and safer external viewing. `6439501` adds Settings,
+workspace and editor refinements, exact search selection, focus fixes,
+file safety checks, runtime failure recognition, compile/runtime options,
+RTL exercises and local packaging checks. The suite now tests all five
+exercises through the native controller as well as through the CLI.
+
+### Local results
+
+Apple Silicon, macOS 27.2.1, Xcode 27.2, Swift 6.4.2, Icarus/VVP 13.0
+and GTKWave 3.4.0. See [reproduction steps](TESTING.md). Logs remain local
+under `build/`. Suites share cases and must be counted separately.
+
+| Entry point | Result | Evidence |
+| --- | --- | --- |
+| `CAPTURE_SAMPLE=1 Scripts/test_all.sh` | 67 core tests, zero failures. Eleven sample checks passed. Debug succeeded. 109 native checks passed. | `delivery-debug.log` |
+| `Scripts/verify_terminal.sh` | 167 checks passed, completion marker present | `delivery-terminal2.log` |
+| `VERIFY_GTKWAVE=1 Scripts/verify_terminal.sh` | 189 checks passed, completion marker present | `delivery-gtk2.log` |
+| `Scripts/build_app.sh` | Release succeeded. Strict deep verification and both license comparisons passed. | `product-final.log` |
+
+One repeat foreground test failed before GTKWave launched. The shell
+received `oprintf` in place of `printf`, so the expected directory marker
+was absent. The origin of the extra letter was not determined. Restricted
+unintended typing into the temporary live PTYs during that pane test and
+reran both interactive suites without changing their assertions. This last
+test-only guard has no application or editor-only code path.
+
+Xcode listed both CPU destinations and selected arm64. The metadata step
+skipped AppIntents extraction. The editor-only host printed a macOS
+extension permission warning. Its assertions and captures completed.
+CI results are separate from these local results.
+
+### Coverage and manual observations
+
+- Native document probes exercised immediate save on Run, CRLF bytes,
+  save failures, conflicting external changes, cancel/restore/discard,
+  snapshots, nested roots, rename and moves with unsaved edits,
+  duplicate/delete confirmation and changed-buffer refusal.
+  CLEAN-06 began with three unchecked dumps. Cancel preserved all three.
+  Confirming one selected dump removed exactly that dump.
+- Icarus tests include language modes, explicit configuration, quoted
+  paths, includes, defines, package ordering, plusargs, missing dumps,
+  timeout, cancellation, zero-exit runtime errors and a real invalid compile.
+  A background result stayed with its originating project. Self-checks
+  cover half/full adders, multiple files, a parameterized counter,
+  overlapping sequence detection and all 1,024 ALU vectors.
+- VCD tests exercise time zero, aliases, nested scopes, same-tick updates,
+  binary/hex/signed/unsigned formats, x/z, malformed input, cancellation,
+  preview limits and a header exceeding 8 MiB. The external test checked
+  foreground reuse after a rerun, fresh native end time, warning, close,
+  reopen and two distinct VCDs. No abnormal viewer exit was observed in
+  the successful safe-path checks.
+- The reported crash occurred in an external GTKWave process launched by
+  a temporary Python verification probe. The stack involved
+  `gw_time_range_get_end` and `reload_into_new_context_2`. The IDE avoids
+  remote reload, reports stale views and supports fresh launch after
+  closing the old viewer. The external fault itself is unresolved.
+- Reviewed [workspace](docs/sample-workspace.png) and [trace](docs/sample-trace.png)
+  content captures, light/dark workspace layouts at 960×600 and 1280×820,
+  and Settings panes at 650×540. Adjusted light syntax ink and divider
+  background. Tested all eight syntax categories against both canvases.
+  Live interaction used macOS accessibility controls and an installed
+  window screenshot with the ALU, toolbar, Explorer and search selection.
+- Separate test app identity isolated preference edits. Checked all five
+  Settings tabs, the three Simulation sections, tool detection, terminal
+  split and close, both dividers, project search, arrow navigation and
+  palette focus. Relaunch retained the light theme, three-column indent,
+  wrap off, `+SEED=42` project override, saved tab at line 6 column 42,
+  Explorer width 309 and panel height 278. Behavior enabled automatic
+  native traces. The pre-install signed candidate ran the counter, printed
+  `PASS counter` and showed q = 2 at tick 30,000 with 1 ps ticks.
+- Manually exercised the installed binary with a disposable ALU via launch
+  arguments. It found one testbench and printed `PASS alu`. Search found
+  `case (op)` in two files. An edit to `case (missing_op)` caused two
+  diagnostics at line 4. Problems went to that line and Signals marked the
+  earlier VCD as previous. Undo, Save and rerun cleared the errors and
+  restored a passing result. Compared the edited file with the fixture.
+
+### Installation
+
+Verified a ZIP extraction against the original app, staged a signed copy
+on the same volume, checked identity and file contents, then exchanged
+the two bundles atomically with the app stopped. Kept the archive and
+original outside Applications. The installed executable SHA-256 is
+`ec4303f042acada7f9ed2e564c68abaf60a490d9bcc35f2b7213657ae60bc715`.
+The installed tree matched the tested candidate and contained both MIT
+notices, icons and no sample workspace. The SwiftTerm license matched
+the resolved checkout. The executable links system libraries and embeds
+no third-party tool executables. Only `/Applications/VerilogIDE.app`
+remained registered after scoped cleanup. Normal relaunch reported Ready.
+Pre-existing recovery snapshots were left untouched and compared by hash.
+
+### Open acceptance and limits
+
+- Owner sign-off, a clean account and checkout walkthrough, oldest supported
+  macOS/Xcode, Intel desktop interaction, full-screen and multiple displays,
+  all keyboard layouts/input methods, physical shortcuts, VoiceOver and
+  high-contrast review remain open.
+- No exhaustive manual pass over context menus, Finder drag/drop and Trash
+  recovery, external media, network shares, denied permissions, protected
+  locations, concurrent editors, real forced exit during writes, migration
+  from every old project or every settings combination. Tool installation,
+  missing-tool setup and every shell/font preference were not tried live.
+  No actual user project was used for destructive checks.
+- Project indexing is heuristic. Icarus controls SystemVerilog support.
+  Arbitrary simulator output can escape failure detection. Native preview
+  stops at 100,000 changes or 4 MiB of value text. Header and token limits
+  apply. Multi-gigabyte traces, long-duration stress, alternate GTKWave
+  versions, detached launchers and external viewer pixel-level zoom
+  remain unverified. GTKWave receives at most 400 selected signals.
+- No FPGA or ASIC implementation flow, distribution signing, notarization,
+  release publication or version tag. See the [full ledger](checklist.md)
+  for remaining feature-level checks. Historical unchecked items are not
+  evidence that a feature is absent or that it passed.

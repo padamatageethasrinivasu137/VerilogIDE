@@ -40,10 +40,10 @@ share screenshots of private designs. See the [developer guide](docs/developer-g
 | Check | Command |
 | --- | --- |
 | Swift core on macOS | `swift test --package-path Packages/VerilogIDECore` |
-| Six temporary Icarus fixtures | `Scripts/verify_samples.sh` |
+| Eleven temporary Icarus checks | `Scripts/verify_samples.sh` |
 | Core, samples, Debug build and native editor | `Scripts/test_all.sh` |
 | Terminal and workspace after Debug | `Scripts/verify_terminal.sh` |
-| Unsigned local Release build | `Scripts/build_app.sh` |
+| Ad-hoc signed local Release build | `Scripts/build_app.sh` |
 
 To verify quote handling, enable macOS smart quotes, open a disposable HDL file
 and **type** `$display("ok");`, `8'hFF` and `1'b0`. Save, reopen and confirm

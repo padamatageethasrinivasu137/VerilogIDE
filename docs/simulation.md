@@ -31,8 +31,7 @@ references. If the configured top is missing or ambiguous, fix Settings.
 ## Per-project configuration
 
 Settings > Simulation shows the active simulation project path (or defaults).
-Use Save for Project; Use Defaults removes its override. With no project
-open, Save Defaults changes fallback settings. See [settings](settings.md)
+Use Save for Project; Use Defaults removes its override. Choose Defaults for all projects to edit the fallback even with a project open. See [settings](settings.md)
 for all fields. For the included MUX, an explicit source order would be
 `src/mux/mux2.v testbench/mux2_tb.v` and Top module `mux2_tb`.
 For paths with spaces, enclose the path in straight double quotes.
@@ -41,8 +40,14 @@ Only use trusted compiler flags, include directories and HDL.
 
 By default the IDE saves all files before simulation and cancels if a save
 fails. If you disable that option, unsaved edits are not part of the run.
-Default waveform directory is `simulation`; default timeout is 60 seconds
-(unless previously customized).
+Default waveform directory is `simulation`; compilation defaults to 120 seconds and runtime to 60 seconds.
+Use **Runtime → VVP plusargs** for arguments such as `+SEED=42`. The
+testbench must read them, for example with `$value$plusargs`.
+
+VVP can exit successfully after `$error`. The IDE checks captured output for
+line-leading failure markers such as `ERROR:`, `FATAL:` and `FAIL:`. See
+Problems for located messages. Custom messages, suppressed output and other
+simulator formats may go undetected. Use `$fatal` for hard failures.
 
 ## Output and runtime files
 
@@ -70,7 +75,7 @@ Scripts/verify_samples.sh
 
 It makes a temporary copy of source fixtures, checks successful MUX and AND
 VCD generation, expected compiler failure for invalid HDL, candidate fixture
-structure and missing-dump wrapper generation. It does not assert every HDL
+structure, missing-dump wrapper generation and five self-checking SystemVerilog exercises. It does not assert every HDL
 output or exercise the app UI. The [tutorials](tutorials/basic-circuits.md)
 explain manual predictions and a safe learning exercise.
 

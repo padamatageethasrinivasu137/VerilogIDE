@@ -2,14 +2,14 @@
 
 **Established:** 2026-12-13  
 **Source baseline:** [840a338](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/840a338cae41295f5c32a383ada9d07668f87cbe) (owner's integrated Mac source).  
-**Status:** P06 UI-05 status and UI-06 visual verification in progress. Review native workspace captures and owner interaction checks before UI acceptance. CLEAN-06 follow-up adds individual legacy selection and keeps receipt checks intact. P03–P05 have native Mac regression coverage. Earlier acceptance gates remain open. Automatic retention requires opt-in and matching build receipts. Legacy cleanup always requires individual path review.
+**Current status** — P06 local integration and P07 preparation. [Session 046](report.md#session-046) records the native checks and remaining acceptance work. The development build uses safe viewer activation with a stale notice. Keep legacy cleanup opt-in and separate from receipt-based cleanup.
 **Authority:** Owner's scope and approved dark workspace reference supplied 2026-12-13. This document governs development; [checklist.md](checklist.md) is the acceptance ledger, [problems.md](problems.md) the defect register, and [report.md](report.md) the session log.
 
 ## 1. Product and non-goals
 
 Deliver a stable, complete native macOS IDE for Verilog and SystemVerilog source editing, project and filesystem operations, a genuinely interactive integrated terminal, local RTL simulation with Icarus Verilog, waveform inspection and safe generated-artifact cleanup. Optimize for everyday RTL learning and design, not an FPGA suite. Preserve existing working features and the owner's recent changes. Keep SwiftUI/AppKit and the local VerilogIDECore Swift package; no Electron, browser editor or whole-app rewrite.
 
-FPGA synthesis, implementation, bitstreams, pin planning, hardware detection/programming, Vivado/remote FPGA and FPGA reports are **out of scope**. Remove their commands, panels, menus, settings, shortcuts and automatic discovery from the active v1 workflow. Existing FPGA sources may be isolated and retained for future use; do not delete user FPGA project files or silently migrate existing data. Keep shared process, diagnostics and project utilities where needed by simulation. No AI features, ASIC synthesis or unrelated expansion. Native waveform rendering is a later enhancement, not a v1 gate: reliable VCD signal inspection and GTKWave integration are required.
+FPGA synthesis, implementation, bitstreams, pin planning, hardware detection/programming, Vivado/remote FPGA and FPGA reports are **out of scope**. Remove their commands, panels, menus, settings, shortcuts and automatic discovery from the active v1 workflow. Existing FPGA sources may be isolated and retained for future use; do not delete user FPGA project files or silently migrate existing data. Keep shared process, diagnostics and project utilities where needed by simulation. No AI features, ASIC synthesis or unrelated expansion. Native VCD preview is implemented. Keep explicit preview limits and support separate GTKWave windows for distinct files. Never request live reload of a replaced VCD.
 
 ## 2. UI contract — owner-approved visual reference
 

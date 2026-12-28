@@ -24,10 +24,26 @@ create a new project over an existing directory.
 
 ## Open and organize an existing project
 
-Use File > Open Folder to open the enclosing project, or Open File for a
-single file. Simulation discovers the nearest relevant HDL project; it helps
-to keep RTL and testbenches in conventional `src/` and `testbench/`
-directories in the same project. Choose Open Recent to reopen a known project.
+Use **File → Open Folder** (⇧⌘O) to open the enclosing project, or choose
+Open Recent to return to one. Simulation looks for the nearest HDL project.
+Keep `src/` and `testbench/` under the same parent so the compiler can find
+both the design and the testbench. For a custom layout, review the
+[source order and include paths](simulation.md) before running.
+
+### Open a single file
+
+Choose **File → Open File** (⌘O) or, in Finder, Control-click a file and
+choose **Open With → VerilogIDE**. Version 1.1 registers as an alternate
+handler, so double-clicking may still open your usual editor. If VerilogIDE
+is missing from the list, launch your installed copy and use ⌘O.
+
+| File | What to do next |
+| --- | --- |
+| `.v` or `.sv` | Select the design or its testbench in the editor and press ⌘R to run a trusted project. |
+| `.vh` or `.svh` | Edit the header, then select the source or testbench that includes it before running. |
+| `.vcd` | Inspect the existing dump in [Signals](waveform-viewer.md). Opening a dump does not rerun the design. |
+
+### Manage files in Explorer
 
 Right-click a folder in Explorer or use File to create a Verilog file,
 SystemVerilog file, testbench, header or text file. Confirm the destination

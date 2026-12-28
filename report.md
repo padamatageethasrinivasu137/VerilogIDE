@@ -596,8 +596,7 @@ Mobile simulator setup was outside scope.
   and later hit a restricted temporary path and an undeclared file type.
   Restored the affected test session entry from its baseline. The final
   check used explicit bundle paths and inspected the running executables.
-  Direct SystemVerilog open worked. The original Xcode UI test and other
-  sandboxed callers have not been revalidated.
+  Direct SystemVerilog open worked. The sandboxed retest is recorded below.
 - Manually ran the signed candidate with a private counter copy. The console
   reported `PASS counter` and Signals displayed 10 declarations through
   120,000 ticks at 1 ps. The documented shell example passed independently.
@@ -611,6 +610,21 @@ Mobile simulator setup was outside scope.
   This is an arm64 ad-hoc signed build. Logs are local under `build/v1.1`.
   The [preceding hosted run](https://github.com/padamatageethasrinivasu137/VerilogIDE/actions/runs/52302198126)
   passed Linux samples but never obtained a macOS runner.
+
+### Installed app and new-user follow-up
+
+- Built and signed a fresh clone of [a1d8916](https://github.com/padamatageethasrinivasu137/VerilogIDE/commit/a1d8916139b264d07a92e606c63316f66f694171)
+  following the README on the configured Mac. The checkout stayed clean.
+- Repeated the temporary Xcode UI test with a sandboxed runner and
+  `NSWorkspace` targeting the installed 1.1 bundle. It opened a private
+  `.sv` testbench, ran ⌘R, verified the VCD scope and tick 11, compared
+  the unchanged source and quit normally. One test passed with no failures.
+  The capture showed `PASS smoke` and GTKWave in front. The earlier
+  counter and ALU checks covered native traces. Other callers and the full
+  file association matrix remain unverified.
+- Rechecked the signature, executable hash, registrations, app preferences
+  and two recovery files after removing test products and build caches.
+  Retained a verified installation backup outside Applications.
 
 The broader platform, accessibility, long-duration, external-viewer, migration,
 permission and owner checks in [Session 046](#session-046) and the

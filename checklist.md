@@ -210,4 +210,6 @@ Session 036 — P04 implemented and unit tested in part. Debug and Release built
 - [x] Exercise both scrollback limits, shell changes, manual compiler path reset and simulation preference routing.
 - [x] Confirm a background rerun retains the viewer notice on the originating project and reread clears it after close.
 - [x] Run the signed counter candidate and the installed ALU, comparing the app bundles and signatures.
-- [ ] Repeat document opening from a sandboxed client and complete the remaining platform and owner checks.
+- [x] Open a SystemVerilog testbench from a sandboxed Xcode UI runner in the installed 1.1 app, run it and inspect the VCD and unchanged source.
+- [x] Build and verify a fresh clone using the README on the configured Mac.
+- [ ] Check the remaining file associations, clean account, platforms and owner acceptance.
